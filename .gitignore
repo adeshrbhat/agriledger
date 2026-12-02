@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+**/node_modules/
+**/target/
+**/dist/
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/playwright-report/
+**/test-results/
+.local/
+backups/
+*.dump
+*.log
+.idea/
+.DS_Store

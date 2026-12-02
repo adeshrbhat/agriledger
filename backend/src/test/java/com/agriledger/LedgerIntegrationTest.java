@@ -1,0 +1,234 @@
+package com.agriledger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import java.net.URI;
+import java.net.http.*;
+import java.time.LocalDate;
+import java.util.*;
+import java.util.concurrent.*;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.context.*;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
+class LedgerIntegrationTest {
+    private static final String OWNER_PASSWORD = "owner-integration-only-2026";
+    private static final String SUPERVISOR_PASSWORD = "supervisor-integration-only";
+    private static final String TEST_URL = System.getenv("AGRILEDGER_TEST_DB_URL");
+    private static final boolean USE_CONTAINER = Boolean.parseBoolean(System.getenv("AGRILEDGER_TESTCONTAINERS"));
+    private static PostgreSQLContainer postgres;
+    private static final LocalDate DAY = LocalDate.of(2020,6,10);
+    private static final JsonMapper JSON = new JsonMapper();
+    private final HttpClient http = HttpClient.newHttpClient();
+    @LocalServerPort int port;
+    @Autowired JdbcTemplate db;
+    @Autowired BCryptPasswordEncoder passwords;
+
+    @BeforeAll
+    static void database() {
+        assumeTrue(TEST_URL != null || USE_CONTAINER, "Set AGRILEDGER_TEST_DB_URL or AGRILEDGER_TESTCONTAINERS=true.");
+    }
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry properties) {
+        if (TEST_URL == null && USE_CONTAINER) {
+            postgres = new PostgreSQLContainer("postgres:17.12-alpine");
+            postgres.start();
+        }
+        properties.add("spring.datasource.url", () -> postgres == null ? TEST_URL : postgres.getJdbcUrl());
+        properties.add("spring.datasource.username", () -> postgres == null ? System.getenv("AGRILEDGER_TEST_DB_USER") : postgres.getUsername());
+        properties.add("spring.datasource.password", () -> postgres == null ? System.getenv("AGRILEDGER_TEST_DB_PASSWORD") : postgres.getPassword());
+        properties.add("app.jwt-secret", () -> "test-jwt-secret-for-integration-1234567890");
+        properties.add("app.analytics-key", () -> "local-integration-key-4567890");
+        properties.add("app.owner-password", () -> OWNER_PASSWORD);
+        properties.add("app.supervisor-password", () -> SUPERVISOR_PASSWORD);
+    }
+
+    @AfterAll
+    static void stopContainer() { if (postgres != null) postgres.stop(); }
+
+    @Test
+    void rameshWorkflowPreservesRatesAndOnePaymentPerKey() throws Exception {
+        String owner = login("owner",OWNER_PASSWORD);
+        long worker = worker(owner,"Ramesh "+unique());
+        long irrigation = task(owner,"Irrigation "+unique(),"70.00");
+        long harvesting = task(owner,"Harvest "+unique(),"100.00");
+        long general = task(owner,"Maintenance "+unique(),null);
+        rate(owner,worker,irrigation,DAY,"80.00");
+        rate(owner,worker,harvesting,DAY,"120.00");
+        assertMoney(session(owner,worker,irrigation,DAY,"08:00","11:00"),"wages","240.00");
+        assertMoney(session(owner,worker,harvesting,DAY,"11:00","16:00"),"wages","600.00");
+        assertMoney(session(owner,worker,general,DAY.plusDays(1),"08:00","14:00"),"wages","360.00");
+        assertMoney(balance(owner,worker),"earned","1200.00");
+        pay(owner,worker,"500","CASH",unique(),false,null).json(200);
+        assertMoney(balance(owner,worker),"balance","700.00");
+        var key = unique();
+        var paid = pay(owner,worker,"200","UPI",key,false,null).json(200);
+        assertThat(pay(owner,worker,"200.00","UPI",key,false,null).json(200).get("id").asLong()).isEqualTo(paid.get("id").asLong());
+        pay(owner,worker,"201","UPI",key,false,null).json(409);
+        assertMoney(balance(owner,worker),"balance","500.00");
+        rate(owner,worker,harvesting,DAY.plusDays(2),"150.00");
+        assertMoney(balance(owner,worker),"earned","1200.00");
+        assertMoney(session(owner,worker,harvesting,DAY.plusDays(2),"08:00","10:00"),"wages","300.00");
+        assertMoney(balance(owner,worker),"balance","800.00");
+        var statement = call("GET","/employees/"+worker+"/ledger",owner,null,null).json(200);
+        assertThat(statement.size()).isEqualTo(6);
+        assertMoney(statement.get(0),"balance","800.00");
+        var report = call("GET","/reports/employee/"+worker+"/statement",owner,null,null);
+        assertThat(report.status).isEqualTo(200);
+        assertThat(report.body).contains("\"800.00\"");
+        assertThat(call("GET","/dashboard/summary",owner,null,null).json(200).get("outstanding").decimalValue())
+                .isGreaterThanOrEqualTo(new java.math.BigDecimal("800"));
+    }
+
+    @Test
+    void concurrentPaymentsCannotSilentlyCreateAnAdvance() throws Exception {
+        String owner = login("owner",OWNER_PASSWORD);
+        long worker = worker(owner,"Concurrency "+unique());
+        opening(owner,worker,"100.00");
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var gate = new CountDownLatch(1);
+            Callable<Integer> payment = () -> { gate.await(); return pay(owner,worker,"70","UPI",unique(),false,null).status; };
+            var first = executor.submit(payment);
+            var second = executor.submit(payment);
+            gate.countDown();
+            assertThat(List.of(first.get(15,TimeUnit.SECONDS),second.get(15,TimeUnit.SECONDS))).containsExactlyInAnyOrder(200,409);
+        }
+        assertMoney(balance(owner,worker),"balance","30.00");
+        pay(owner,worker,"50","CASH",unique(),true,"19.99").json(409);
+        assertMoney(pay(owner,worker,"50","CASH",unique(),true,"20.00").json(200),"advance_amount","20.00");
+        assertMoney(balance(owner,worker),"balance","-20.00");
+    }
+
+    @Test
+    void authorizedReversalIsAppendOnlyAndFullPaymentCanSettleBalance() throws Exception {
+        String owner = login("owner",OWNER_PASSWORD);
+        String supervisor = login("supervisor",SUPERVISOR_PASSWORD);
+        long worker = worker(owner,"Reversal "+unique());
+        opening(owner,worker,"100.00");
+        long payment = pay(owner,worker,"100","CASH",unique(),false,null).json(200).get("id").asLong();
+        assertMoney(balance(owner,worker),"balance","0.00");
+        call("POST","/payments/"+payment+"/reverse",supervisor,Map.of("reason","Incorrect transfer entry"),null).json(403);
+        call("POST","/payments/"+payment+"/reverse",owner,Map.of("reason","Incorrect transfer entry"),null).json(200);
+        call("POST","/payments/"+payment+"/reverse",owner,Map.of("reason","Repeated request"),null).json(409);
+        assertMoney(balance(owner,worker),"balance","100.00");
+        var statement = call("GET","/employees/"+worker+"/ledger",owner,null,null).json(200);
+        assertThat(statement.size()).isEqualTo(3);
+        assertThat(statement.get(0).get("kind").asString()).isEqualTo("REVERSAL");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+            db.update("UPDATE ledger_entries SET amount=0 WHERE employee_id=?",worker))
+            .hasMessageContaining("append-only");
+    }
+
+    @Test
+    void bulkRollbackOverlapAndSessionRetry() throws Exception {
+        String owner = login("owner",OWNER_PASSWORD);
+        String supervisor = login("supervisor",SUPERVISOR_PASSWORD);
+        long worker = worker(owner,"Attendance "+unique());
+        long task = task(owner,"Task fallback "+unique(),"72.00");
+        var first = work(worker,task,DAY,"08:00","09:00");
+        var overlap = work(worker,task,DAY,"08:30","09:30");
+        call("POST","/attendance/bulk",supervisor,Map.of("sessions", List.of(first,overlap)),null).json(409);
+        assertMoney(balance(owner,worker),"earned","0.00");
+        var saved = call("POST","/work-sessions",supervisor,first,null).json(200);
+        assertThat(saved.has("wages")).isFalse();
+        assertThat(call("POST","/work-sessions",supervisor,first,null).json(200).get("id").asLong()).isEqualTo(saved.get("id").asLong());
+        assertMoney(balance(owner,worker),"earned","72.00");
+        call("POST","/work-sessions/"+saved.get("id").asLong()+"/corrections",owner,
+                Map.of("start","08:00","end","09:30","breakMinutes",15,"reason","Verified time sheet"),null).json(200);
+        assertMoney(balance(owner,worker),"earned","90.00");
+        call("GET","/employees/"+worker+"/ledger",supervisor,null,null).json(403);
+    }
+
+    @Test
+    void farmIsolationAndRevocableLogin() throws Exception {
+        String owner = login("owner",OWNER_PASSWORD);
+        long worker = worker(owner,"Private worker "+unique());
+        long farm=db.queryForObject("INSERT INTO farms(name) VALUES (?) RETURNING id",Long.class,"Other test farm");
+        if (farm == 1) throw new IllegalStateException("Farm identity sequence is out of sync.");
+        String otherName="owner-"+unique();
+        db.update("INSERT INTO users(farm_id,username,password_hash,role) VALUES (?,?,?,'OWNER')",
+                farm,otherName,passwords.encode(OWNER_PASSWORD));
+        String other=login(otherName,OWNER_PASSWORD);
+        call("GET","/employees/"+worker,other,null,null).json(404);
+        call("GET","/employees/"+worker+"/balance",other,null,null).json(404);
+        assertThat(call("POST","/auth/logout",other,null,null).status).isEqualTo(204);
+        assertThat(call("GET","/employees",other,null,null).status).isEqualTo(401);
+        call("POST","/auth/login",null,Map.of("username","missing","password","incorrect"),null).json(401);
+    }
+
+    private long worker(String token,String name) throws Exception {
+        return call("POST","/employees",token,Map.of("name",name,"joiningDate",DAY.minusDays(1).toString(),"defaultRate","60.00"),null)
+                .json(200).get("id").asLong();
+    }
+
+    private long task(String token,String name,String rate) throws Exception {
+        var body = new HashMap<String,Object>();
+        body.put("name",name);
+        body.put("defaultRate",rate);
+        return call("POST","/tasks",token,body,null).json(200).get("id").asLong();
+    }
+
+    private void rate(String token,long worker,long task,LocalDate date,String value) throws Exception {
+        call("POST","/employees/"+worker+"/wage-rates",token,Map.of("taskId",task,"effectiveDate",date.toString(),"rate",value),null).json(200);
+    }
+
+    private JsonNode session(String token,long worker,long task,LocalDate date,String start,String end) throws Exception {
+        return call("POST","/work-sessions",token,work(worker,task,date,start,end),null).json(200);
+    }
+
+    private Map<String,Object> work(long worker,long task,LocalDate date,String start,String end) {
+        return Map.of("employeeId",worker,"taskId",task,"date",date.toString(),"start",start,"end",end,"breakMinutes",0,"requestKey",unique());
+    }
+
+    private Result pay(String token,long worker,String amount,String method,String key,boolean confirm,String advance) throws Exception {
+        var values = new HashMap<String,Object>(Map.of("employeeId",worker,"amount",amount,"date",DAY.plusDays(3).toString(),
+                "method",method,"confirmAdvance",confirm));
+        if (advance != null) values.put("approvedAdvanceAmount",advance);
+        return call("POST","/payments",token,values,key);
+    }
+
+    private void opening(String token,long worker,String amount) throws Exception {
+        call("POST","/employees/"+worker+"/ledger/adjustments",token,
+                Map.of("date",DAY.toString(),"amount",amount,"opening",true,"reason","Opening amount from notebook","requestKey",unique()),null).json(200);
+    }
+
+    private JsonNode balance(String token,long worker) throws Exception {
+        return call("GET","/employees/"+worker+"/balance",token,null,null).json(200);
+    }
+
+    private void assertMoney(JsonNode object,String key,String expected) {
+        assertThat(object.get(key).decimalValue()).isEqualByComparingTo(expected);
+    }
+    private String unique() { return UUID.randomUUID().toString(); }
+
+    private String login(String username,String password) throws Exception {
+        return call("POST","/auth/login",null,Map.of("username",username,"password",password),null)
+                .json(200).get("accessToken").asString();
+    }
+
+    private Result call(String method,String path,String token,Object body,String key) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/v1"+path));
+        if (token != null) request.header("Authorization","Bearer "+token);
+        if (key != null) request.header("Idempotency-Key",key);
+        if (body != null) request.header("Content-Type","application/json");
+        request.method(method,body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
+        var result = http.send(request.build(),HttpResponse.BodyHandlers.ofString());
+        return new Result(result.statusCode(),result.body());
+    }
+
+    record Result(int status,String body) {
+        JsonNode json(int expected) {
+            assertThat(status).as("HTTP response: %s",body).isEqualTo(expected);
+            return JSON.readTree(body);
+        }
+    }
+}

@@ -1,0 +1,10 @@
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+server:
+  error:
+    include-message: never
+app:
+  cors-origins: ${CORS_ORIGINS:}

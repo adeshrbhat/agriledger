@@ -1,0 +1,9 @@
+{
+  "recommendations": [
+    "vscjava.vscode-java-pack",
+    "vmware.vscode-boot-dev-pack",
+    "ms-python.python",
+    "bradlc.vscode-tailwindcss",
+    "ms-azuretools.vscode-containers"
+  ]
+}

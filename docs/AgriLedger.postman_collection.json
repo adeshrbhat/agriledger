@@ -1,0 +1,648 @@
+{
+  "info": {
+    "name": "AgriLedger MVP acceptance",
+    "description": "Run in order on an isolated local demo database. Set the password variable privately from OWNER_PASSWORD. Creates fictional records for the Ramesh acceptance scenario.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8080/api/v1"
+    },
+    {
+      "key": "username",
+      "value": "owner"
+    },
+    {
+      "key": "password",
+      "value": ""
+    },
+    {
+      "key": "token",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Owner login",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/auth/login",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set('runId', String(Date.now()));",
+              "pm.collectionVariables.set('upiKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('token', pm.response.json().accessToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create fictional Ramesh",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/employees",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Ramesh {{runId}}\",\n  \"joiningDate\": \"2020-06-01\",\n  \"defaultRate\": \"60.00\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('employee', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create Irrigation",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/tasks",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Irrigation {{runId}}\",\n  \"defaultRate\": 70\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('irrigation', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create Harvesting",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/tasks",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Harvesting {{runId}}\",\n  \"defaultRate\": 100\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('harvest', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create Maintenance",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/tasks",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Maintenance {{runId}}\",\n  \"defaultRate\": null\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('maintenance', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Set Ramesh irrigation",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/employees/{{employee}}/wage-rates",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"taskId\": \"{{irrigation}}\",\n  \"effectiveDate\": \"2020-06-10\",\n  \"rate\": \"80.00\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Set Ramesh harvesting",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/employees/{{employee}}/wage-rates",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"taskId\": \"{{harvest}}\",\n  \"effectiveDate\": \"2020-06-10\",\n  \"rate\": \"120.00\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Day one irrigation",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/work-sessions",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"employeeId\": \"{{employee}}\",\n  \"taskId\": \"{{irrigation}}\",\n  \"date\": \"2020-06-10\",\n  \"start\": \"08:00\",\n  \"end\": \"11:00\",\n  \"breakMinutes\": 0,\n  \"requestKey\": \"{{$guid}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "pm.test('Earned ₹240', () => pm.expect(Number(pm.response.json().wages)).to.eql(240));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Day one harvesting",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/work-sessions",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"employeeId\": \"{{employee}}\",\n  \"taskId\": \"{{harvest}}\",\n  \"date\": \"2020-06-10\",\n  \"start\": \"11:00\",\n  \"end\": \"16:00\",\n  \"breakMinutes\": 0,\n  \"requestKey\": \"{{$guid}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "pm.test('Earned ₹600', () => pm.expect(Number(pm.response.json().wages)).to.eql(600));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Day two maintenance",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/work-sessions",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"employeeId\": \"{{employee}}\",\n  \"taskId\": \"{{maintenance}}\",\n  \"date\": \"2020-06-11\",\n  \"start\": \"08:00\",\n  \"end\": \"14:00\",\n  \"breakMinutes\": 0,\n  \"requestKey\": \"{{$guid}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "pm.test('Earned ₹360', () => pm.expect(Number(pm.response.json().wages)).to.eql(360));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Balance ₹1200",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/employees/{{employee}}/balance"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "pm.test('Balance is ₹1200', () => pm.expect(Number(pm.response.json().balance)).to.eql(1200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cash payment",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          }
+        ],
+        "url": "{{baseUrl}}/payments",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"employeeId\": \"{{employee}}\",\n  \"date\": \"2020-06-13\",\n  \"amount\": \"500.00\",\n  \"method\": \"CASH\",\n  \"confirmAdvance\": false\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Balance ₹700",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/employees/{{employee}}/balance"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "pm.test('Balance is ₹700', () => pm.expect(Number(pm.response.json().balance)).to.eql(700));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "UPI payment",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{upiKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/payments",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"employeeId\": \"{{employee}}\",\n  \"date\": \"2020-06-13\",\n  \"amount\": \"200.00\",\n  \"method\": \"UPI\",\n  \"confirmAdvance\": false\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Retry the same UPI payment",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{upiKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/payments",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"employeeId\": \"{{employee}}\",\n  \"date\": \"2020-06-13\",\n  \"amount\": \"200.00\",\n  \"method\": \"UPI\",\n  \"confirmAdvance\": false\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Balance ₹500",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/employees/{{employee}}/balance"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "pm.test('Balance is ₹500', () => pm.expect(Number(pm.response.json().balance)).to.eql(500));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Effective harvesting increase",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/employees/{{employee}}/wage-rates",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"taskId\": \"{{harvest}}\",\n  \"effectiveDate\": \"2020-06-12\",\n  \"rate\": \"150.00\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Balance ₹500",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/employees/{{employee}}/balance"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "pm.test('Balance is ₹500', () => pm.expect(Number(pm.response.json().balance)).to.eql(500));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "New harvesting rate",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/work-sessions",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"employeeId\": \"{{employee}}\",\n  \"taskId\": \"{{harvest}}\",\n  \"date\": \"2020-06-12\",\n  \"start\": \"08:00\",\n  \"end\": \"10:00\",\n  \"breakMinutes\": 0,\n  \"requestKey\": \"{{$guid}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "pm.test('Earned ₹300', () => pm.expect(Number(pm.response.json().wages)).to.eql(300));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Balance ₹800",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/employees/{{employee}}/balance"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "pm.test('Balance is ₹800', () => pm.expect(Number(pm.response.json().balance)).to.eql(800));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Employee running ledger",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/employees/{{employee}}/ledger"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "pm.test('Six entries', () => pm.expect(pm.response.json()).to.have.lengthOf(6));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Dashboard summary",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/dashboard/summary"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Logout",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/logout"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Session revoked', () => pm.response.to.have.status(204));",
+              "pm.collectionVariables.unset('token');"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+name: AgriLedger CI
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  application:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.12-alpine
+        env:
+          POSTGRES_DB: agriledger
+          POSTGRES_USER: agriledger
+          POSTGRES_PASSWORD: ci-postgres-only-agriledger
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U agriledger"
+          --health-interval 5s --health-timeout 3s --health-retries 15
+    env:
+      DB_URL: jdbc:postgresql://127.0.0.1:5432/agriledger
+      DB_USER: agriledger
+      DB_PASSWORD: ci-postgres-only-agriledger
+      JWT_SECRET: ci-ephemeral-jwt-key-agriledger-only
+      ANALYTICS_KEY: ci-ephemeral-analytics-key-only
+      OWNER_PASSWORD: ci-ephemeral-owner-password-only
+      SUPERVISOR_PASSWORD: ci-ephemeral-supervisor-password-only
+      AGRILEDGER_TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/agriledger_test
+      AGRILEDGER_TEST_DB_USER: agriledger
+      AGRILEDGER_TEST_DB_PASSWORD: ci-postgres-only-agriledger
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: analytics-service/requirements.txt
+      - name: Java and PostgreSQL
+        working-directory: backend
+        run: |
+          PGPASSWORD="$DB_PASSWORD" psql -h 127.0.0.1 -U "$DB_USER" -d postgres -c 'CREATE DATABASE agriledger_test;'
+          bash mvnw -B -ntp verify
+      - name: Python tests
+        working-directory: analytics-service
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pytest -q
+      - name: Frontend checks
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+          npm run build
+          npm audit --audit-level=moderate
+      - name: Browser acceptance
+        working-directory: frontend
+        run: |
+          java -jar ../backend/target/agriledger-0.1.0.jar > "$RUNNER_TEMP/agriledger.log" 2>&1 &
+          npx playwright install --with-deps chromium
+          curl --fail --retry-all-errors --retry 20 --retry-delay 2 http://127.0.0.1:8080/actuator/health
+          npm run e2e
+      - name: Compose configuration
+        run: docker compose config --quiet
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: verification-logs
+          path: |
+            frontend/test-results
+            backend/target/surefire-reports
+            ${{ runner.temp }}/agriledger.log

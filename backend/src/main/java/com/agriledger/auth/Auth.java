@@ -45,7 +45,7 @@ public class Auth {
     }
 
     public record Credentials(@NotBlank @Size(max=80) String username, @NotBlank @Size(max=72) String password) {}
-    public record Login(String accessToken, String username, String role, Instant expiresAt) {}
+    public record Login(String accessToken, String username, String role, Instant expiresAt, long userId, long farmId) {}
     public record PasswordReset(@NotBlank @Size(min=12,max=72) String password) {}
     private record Limit(Instant end, int attempts) {}
 
@@ -80,7 +80,7 @@ public class Auth {
         db.update("INSERT INTO access_sessions VALUES (?,?,?)", id, actor.id(), java.sql.Timestamp.from(expires));
         audit.record(actor,"LOGIN",actor.id(),"","","");
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(new Login(sign(actor,id,now,expires), input.username().strip(), actor.role(), expires));
+                .body(new Login(sign(actor,id,now,expires), input.username().strip(), actor.role(), expires, actor.id(), actor.farm()));
     }
 
     @PostMapping("/logout")

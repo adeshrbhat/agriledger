@@ -1,0 +1,12 @@
+{
+  "name": "AgriLedger",
+  "short_name": "AgriLedger",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f3f6f3",
+  "theme_color": "#15382b",
+  "icons": [
+    { "src": "/agriledger-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/agriledger-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

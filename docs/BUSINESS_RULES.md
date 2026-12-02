@@ -4,7 +4,7 @@
 
 For the work date, Java selects the latest effective employee-task rate, then the latest task default, then the employee default. An owner can supply a session-specific rate and reason. Java calculates `hourly rate × paid minutes ÷ 60` and rounds once to two decimals with `HALF_UP`. For example, 45 minutes at ₹73.75 earns ₹55.31.
 
-A finalized session keeps its rate through future rate changes and time corrections. A correction uses the original rate and posts only the change in earnings. The original wage credit and all financial entries remain visible. Overnight work needs two same-date segments. An owner can manually close an earlier open session with a reason.
+A finalized session keeps its rate through future rate changes and time corrections. An owner correction that changes the task or date resolves the rate for the corrected work. A correction on the same date posts the difference in earnings. Moving a session to another date reverses wages on the old date and credits the corrected date. Overnight work needs two same-date segments. An owner can manually close an earlier open session with a reason.
 
 ## Payment
 
@@ -19,6 +19,8 @@ flowchart LR
 ```
 
 An advance needs explicit owner approval of a maximum amount. For a backdated payment, available wages are the lowest end-of-day running balance on or after the payment date, floored at zero. This detects a historical shortfall that today's total can hide. The final preview is informational and the transaction checks availability again under a row lock. A reversal enters a compensating credit on the reversal date and requires an owner and a reason. The software records payments made outside the app.
+
+Editing a payment reverses the original on its recorded date and books one linked replacement in the same transaction. The preview and balance check exclude the original payment. The replacement still needs advance confirmation when it exceeds available wages.
 
 ## Balance
 

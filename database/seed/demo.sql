@@ -55,7 +55,7 @@ BEGIN
         FOR day_back IN 0..8 LOOP
             work_day := demo_today-day_back;
             IF (idx+day_back) % 6 = 0 THEN
-                INSERT INTO attendance_records VALUES(1,worker_id,work_day,'ABSENT');
+                INSERT INTO attendance_records(farm_id,employee_id,work_date,status) VALUES(1,worker_id,work_day,'ABSENT');
                 CONTINUE;
             END IF;
             category_id := (ARRAY[general_id,irrigation_id,harvest_id])[1+((idx+day_back) % 3)];
@@ -67,7 +67,7 @@ BEGIN
             INSERT INTO work_sessions(farm_id,employee_id,task_id,work_date,start_time,end_time,break_minutes,
                 paid_minutes,hourly_rate,wages,notes) VALUES (1,worker_id,category_id,work_day,time '07:00',time '11:15',15,240,rate,wages,'Synthetic session')
                 RETURNING id INTO session_id;
-            INSERT INTO attendance_records VALUES (1,worker_id,work_day,'PRESENT');
+            INSERT INTO attendance_records(farm_id,employee_id,work_date,status,manually_set) VALUES (1,worker_id,work_day,'PRESENT',false);
             INSERT INTO ledger_entries(farm_id,employee_id,entry_date,kind,amount,session_id,recorded_by)
                 VALUES (1,worker_id,work_day,'WAGE',wages,session_id,owner_id);
         END LOOP;

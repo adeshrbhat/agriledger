@@ -149,6 +149,86 @@ class LedgerIntegrationTest {
     }
 
     @Test
+    void attendanceCanMoveAndEmployeeCanBeRemovedWithHistory() throws Exception {
+        String owner = login("owner",OWNER_PASSWORD);
+        String supervisor = login("supervisor",SUPERVISOR_PASSWORD);
+        long worker = worker(owner,"Moved session "+unique());
+        long originalTask = task(owner,"First task "+unique(),"60");
+        long newTask = task(owner,"Corrected task "+unique(),"90");
+        long sessionId = session(owner,worker,originalTask,DAY,"08:00","10:00").get("id").asLong();
+        var employee = "/employees/"+worker;
+        call("PATCH",employee+"/status",supervisor,Map.of("active",false),null).json(403);
+        call("PATCH",employee+"/status",owner,Map.of("active",false),null).json(200);
+        assertThat(call("GET",employee,owner,null,null).json(200).get("active").asBoolean()).isFalse();
+        call("POST","/work-sessions",owner,work(worker,originalTask,DAY,"10:00","11:00"),null).json(409);
+
+        String movedDate = DAY.plusDays(1).toString();
+        var correction = Map.of("date",movedDate,"taskId",newTask,"start","09:00","end","11:00",
+                "breakMinutes",0,"notes","Edited task","reason","Wrong day in the register");
+        String path = "/work-sessions/"+sessionId+"/corrections";
+        call("POST",path,supervisor,correction,null).json(403);
+        var result = call("POST",path,owner,correction,null).json(200);
+        assertThat(result.get("work_date").asString()).isEqualTo(movedDate);
+        assertThat(result.get("task_id").asLong()).isEqualTo(newTask);
+        assertThat(result.get("notes").asString()).isEqualTo("Edited task");
+        assertMoney(result,"wages","180.00");
+        call("POST",path,owner,correction,null).json(200);
+        assertMoney(balance(owner,worker),"earned","180.00");
+        var statement = call("GET",employee+"/ledger",owner,null,null).json(200);
+        assertThat(statement.size()).isEqualTo(3);
+        assertThat(statement.get(0).get("entry_date").asString()).isEqualTo(movedDate);
+        assertMoney(statement.get(1),"amount","-120.00");
+        var days = call("GET","/attendance?from="+DAY+"&to="+movedDate+"&employeeId="+worker,owner,null,null).json(200);
+        assertThat(days.size()).isEqualTo(1);
+        assertThat(days.get(0).get("work_date").asString()).isEqualTo(movedDate);
+
+        var restored = call("PATCH",employee+"/status",owner,Map.of("active",true),null).json(200);
+        assertThat(restored.get("active").asBoolean()).isTrue();
+        call("PUT","/attendance/status",owner,Map.of("employeeId",worker,"date",movedDate,"status","PRESENT"),null).json(200);
+        var movedAgain = new HashMap<>(correction);
+        movedAgain.put("date",DAY.plusDays(2).toString());
+        call("POST",path,owner,movedAgain,null).json(200);
+        assertThat(call("GET","/attendance?from="+movedDate+"&to="+movedDate+"&employeeId="+worker,
+                owner,null,null).json(200).size()).isEqualTo(1);
+    }
+
+    @Test
+    void paymentCorrectionLinksReceiptsAndRechecksAdvanceWithoutDoublePosting() throws Exception {
+        String owner = login("owner",OWNER_PASSWORD);
+        String supervisor = login("supervisor",SUPERVISOR_PASSWORD);
+        long worker = worker(owner,"Payment correction "+unique());
+        opening(owner,worker,"100");
+        long original = pay(owner,worker,"100","CASH",unique(),false,null).json(200).get("id").asLong();
+        String date = DAY.plusDays(4).toString();
+        String route = "/payments/"+original;
+        var preview = call("GET",route+"/correction-preview?date="+date,owner,null,null).json(200);
+        assertMoney(preview,"available","100");
+        var payment = new HashMap<String,Object>(Map.of("employeeId",worker,"amount","130.00","date",date,
+                "method","UPI","reference","Corrected reference"));
+        var edit = Map.of("payment",payment,"reason","Incorrect amount and method");
+        String key = unique();
+        call("POST",route+"/corrections",supervisor,edit,key).json(403);
+        call("POST",route+"/corrections",owner,edit,key).json(409);
+        assertThat(call("GET",route,owner,null,null).json(200).get("reversed").asBoolean()).isFalse();
+        assertMoney(balance(owner,worker),"balance","0");
+
+        payment.put("confirmAdvance",true);
+        payment.put("approvedAdvanceAmount","30.00");
+        var replacement = call("POST",route+"/corrections",owner,edit,key).json(200);
+        assertThat(replacement.get("corrects_payment_id").asLong()).isEqualTo(original);
+        assertMoney(replacement,"advance_amount","30");
+        long replacementId = replacement.get("id").asLong();
+        assertThat(call("POST",route+"/corrections",owner,edit,key).json(200).get("id").asLong()).isEqualTo(replacementId);
+        call("POST",route+"/corrections",owner,edit,unique()).json(409);
+        assertThat(call("GET",route,owner,null,null).json(200).get("corrected_by").asLong()).isEqualTo(replacementId);
+        assertMoney(balance(owner,worker),"balance","-30");
+        var statement = call("GET","/employees/"+worker+"/ledger",owner,null,null).json(200);
+        assertThat(statement.size()).isEqualTo(4);
+        assertThat(statement.get(1).get("kind").asString()).isEqualTo("REVERSAL");
+        assertThat(statement.get(1).get("entry_date").asString()).isEqualTo(DAY.plusDays(3).toString());
+    }
+
+    @Test
     void farmIsolationAndRevocableLogin() throws Exception {
         String owner = login("owner",OWNER_PASSWORD);
         long worker = worker(owner,"Private worker "+unique());

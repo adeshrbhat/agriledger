@@ -65,16 +65,21 @@ public class Ledger {
     }
 
     public BigDecimal availableOn(Actor actor, long employee, LocalDate date) {
+        return availableOn(actor,employee,date,0);
+    }
+
+    public BigDecimal availableOn(Actor actor, long employee, LocalDate date, long excludedPayment) {
         return db.sql.queryForObject("""
                 WITH daily AS (
-                    SELECT entry_date,sum(amount) AS net FROM ledger_entries WHERE farm_id=? AND employee_id=? GROUP BY entry_date
+                    SELECT entry_date,sum(amount) AS net FROM ledger_entries
+                    WHERE farm_id=? AND employee_id=? AND payment_id IS DISTINCT FROM ? GROUP BY entry_date
                 ), dated AS (
                     SELECT entry_date,net FROM daily UNION ALL SELECT cast(? AS date),0
                 ), running AS (
                     SELECT entry_date,sum(sum(net)) OVER (ORDER BY entry_date) AS balance FROM dated GROUP BY entry_date
                 )
                 SELECT greatest(0,min(balance)) FROM running WHERE entry_date>=?
-                """,BigDecimal.class,actor.farm(),employee,date,date);
+                """,BigDecimal.class,actor.farm(),employee,excludedPayment,date,date);
     }
 
     public List<Map<String,Object>> statement(Actor actor, long employee, LocalDate from, LocalDate to, int limit, int offset) {

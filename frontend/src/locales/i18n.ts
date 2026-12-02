@@ -50,6 +50,12 @@ const kn = {
   'Pending attendance drafts':'ಬಾಕಿ ಹಾಜರಾತಿ ಕರಡುಗಳು','Sync drafts':'ಕರಡುಗಳನ್ನು ಸಿಂಕ್ ಮಾಡಿ',
   'Syncing attendance…':'ಹಾಜರಾತಿ ಸಿಂಕ್ ಆಗುತ್ತಿದೆ…','Waiting for server confirmation':'ಸರ್ವರ್ ದೃಢೀಕರಣಕ್ಕಾಗಿ ಕಾಯುತ್ತಿದೆ',
   'Discard draft':'ಕರಡು ಅಳಿಸಿ','Connect to record a payment.':'ಪಾವತಿ ದಾಖಲಿಸಲು ಸಂಪರ್ಕಿಸಿ.',
+  'Removed':'ತೆಗೆದುಹಾಕಲಾಗಿದೆ','Removed employees':'ತೆಗೆದುಹಾಕಿದ ಕಾರ್ಮಿಕರು',
+  'Remove employee':'ಕಾರ್ಮಿಕರನ್ನು ತೆಗೆದುಹಾಕಿ','Restore employee':'ಕಾರ್ಮಿಕರನ್ನು ಮರುಸೇರಿಸಿ',
+  'Remove this employee from active lists? Their records will remain available.':'ಈ ಕಾರ್ಮಿಕರನ್ನು ಸಕ್ರಿಯ ಪಟ್ಟಿಯಿಂದ ತೆಗೆದುಹಾಕಬೇಕೇ? ಅವರ ದಾಖಲೆಗಳು ಲಭ್ಯವಿರುತ್ತವೆ.',
+  'Restore this employee?':'ಈ ಕಾರ್ಮಿಕರನ್ನು ಮರುಸೇರಿಸಬೇಕೇ?', 'Edit attendance':'ಹಾಜರಾತಿ ತಿದ್ದಿ',
+  'Edit payment':'ಪಾವತಿ ತಿದ್ದಿ','Corrected':'ತಿದ್ದಲಾಗಿದೆ','Save correction':'ತಿದ್ದುಪಡಿ ಉಳಿಸಿ',
+  'Balance before replacement':'ಬದಲಿ ಪಾವತಿಗೆ ಮುನ್ನದ ಬಾಕಿ','Replaces receipt':'ಈ ರಸೀದಿಗೆ ಬದಲಿ','Replacement receipt':'ಬದಲಿ ರಸೀದಿ',
   'This worker already has a session that overlaps these times.':'ಈ ಸಮಯದಲ್ಲಿ ಕಾರ್ಮಿಕರ ಮತ್ತೊಂದು ಕೆಲಸದ ಅವಧಿ ಇದೆ.',
 }
 

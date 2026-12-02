@@ -45,7 +45,8 @@ public class Attendance {
     public record ClockIn(@Positive long employeeId, @Positive long taskId, @Size(max=500) String notes) {}
     public record ClockOut(@Min(0) @Max(1439) int breakMinutes, LocalTime end, @Size(max=500) String reason) {}
     public record Correction(@NotNull LocalTime start, @NotNull LocalTime end,
-                             @Min(0) @Max(1439) int breakMinutes, @NotBlank @Size(max=500) String reason) {}
+                             @Min(0) @Max(1439) int breakMinutes, @NotBlank @Size(max=500) String reason,
+                             LocalDate date, @Positive Long taskId, @Size(max=500) String notes) {}
     public enum Status { PRESENT, ABSENT, HALF_DAY, LEAVE }
     public record Day(@Positive long employeeId, @NotNull LocalDate date, @NotNull Status status) {}
 
@@ -158,17 +159,47 @@ public class Attendance {
         employees.lock(employee,actor.farm());
         var before = session(actor,id);
         if (before.get("end_time") == null) throw DomainError.conflict("Close the session before correcting it.");
-        var date = (LocalDate)before.get("work_date");
+        var previousDate = (LocalDate)before.get("work_date");
+        long previousTask = (long) before.get("task_id");
+        var date = input.date() == null ? previousDate : input.date();
+        long task = input.taskId() == null ? previousTask : input.taskId();
+        boolean moved = !date.equals(previousDate);
+        if (moved) {
+            if (date.isAfter(clock.now(actor.farm()).toLocalDate())) throw DomainError.invalid("Work date is in the future.");
+            var joined = (LocalDate)db.one("SELECT joining_date FROM employees WHERE id=? AND farm_id=?",
+                    employee,actor.farm()).get("joining_date");
+            if (date.isBefore(joined)) throw DomainError.invalid("Work date cannot precede the employee's joining date.");
+            requireCompatibleStatus(actor,employee,date);
+        }
+        if (task != previousTask) assertTask(actor,task);
         int minutes = Wages.paidMinutes(input.start(),input.end(),input.breakMinutes());
         checkOverlap(actor,employee,date,input.start(),input.end(),id);
-        var wages = Wages.earned(minutes,money(before.get("hourly_rate")));
+        var hourlyRate = moved || task != previousTask ? rate(actor,employee,task,date) : money(before.get("hourly_rate"));
+        var wages = Wages.earned(minutes,hourlyRate);
+        var notes = input.notes() == null ? (String)before.get("notes") : clean(input.notes());
+        var reason = clean(input.reason());
+        if (!moved && task == previousTask && input.start().equals(before.get("start_time"))
+                && input.end().equals(before.get("end_time")) && Objects.equals(input.breakMinutes(),before.get("break_minutes"))
+                && notes.equals(before.get("notes"))) return response(actor,before);
         var row = db.one("""
-                UPDATE work_sessions SET start_time=?,end_time=?,break_minutes=?,paid_minutes=?,wages=?
+                UPDATE work_sessions SET work_date=?,task_id=?,start_time=?,end_time=?,break_minutes=?,paid_minutes=?,hourly_rate=?,wages=?,notes=?
                 WHERE farm_id=? AND id=? RETURNING *
-                """,input.start(),input.end(),input.breakMinutes(),minutes,wages,actor.farm(),id);
-        var delta = wages.subtract(money(before.get("wages")));
-        if (delta.signum() != 0) ledger.append(actor,employee,date,"CORRECTION",delta,id,null,clean(input.reason()));
-        audit.record(actor,"ATTENDANCE_CORRECTED",id,clean(input.reason()),before,row);
+                """,date,task,input.start(),input.end(),input.breakMinutes(),minutes,hourlyRate,wages,notes,actor.farm(),id);
+        var previousWages = money(before.get("wages"));
+        if (moved) {
+            if (previousWages.signum() != 0) ledger.append(actor,employee,previousDate,"CORRECTION",previousWages.negate(),id,null,reason);
+            if (wages.signum() != 0) ledger.append(actor,employee,date,"CORRECTION",wages,id,null,reason);
+            db.sql.update("""
+                    DELETE FROM attendance_records a WHERE a.farm_id=? AND a.employee_id=? AND a.work_date=? AND NOT a.manually_set
+                    AND NOT EXISTS (SELECT 1 FROM work_sessions s WHERE s.farm_id=a.farm_id AND s.employee_id=a.employee_id
+                      AND s.work_date=a.work_date AND s.end_time IS NOT NULL)
+                    """,actor.farm(),employee,previousDate);
+            present(actor,employee,date);
+        } else {
+            var delta = wages.subtract(previousWages);
+            if (delta.signum() != 0) ledger.append(actor,employee,date,"CORRECTION",delta,id,null,reason);
+        }
+        audit.record(actor,"ATTENDANCE_CORRECTED",id,reason,before,row);
         return response(actor,row);
     }
 
@@ -202,8 +233,9 @@ public class Attendance {
         var previous = db.sql.queryForList("SELECT status FROM attendance_records WHERE farm_id=? AND employee_id=? AND work_date=?",
                 String.class,actor.farm(),input.employeeId(),input.date());
         var result = db.one("""
-                INSERT INTO attendance_records VALUES (?,?,?,?) ON CONFLICT (farm_id,employee_id,work_date)
-                DO UPDATE SET status=EXCLUDED.status RETURNING employee_id,work_date,status
+                INSERT INTO attendance_records(farm_id,employee_id,work_date,status) VALUES (?,?,?,?)
+                ON CONFLICT (farm_id,employee_id,work_date) DO UPDATE SET status=EXCLUDED.status,manually_set=true
+                RETURNING employee_id,work_date,status
                 """,actor.farm(),input.employeeId(),input.date(),input.status().name());
         audit.record(actor,"ATTENDANCE_STATUS",input.employeeId(),"",previous,result);
         return result;
@@ -305,6 +337,9 @@ public class Attendance {
     }
 
     private void present(Actor actor,long employee,LocalDate date) {
-        db.sql.update("INSERT INTO attendance_records VALUES (?,?,?,'PRESENT') ON CONFLICT DO NOTHING",actor.farm(),employee,date);
+        db.sql.update("""
+                INSERT INTO attendance_records(farm_id,employee_id,work_date,status,manually_set)
+                VALUES (?,?,?,'PRESENT',false) ON CONFLICT DO NOTHING
+                """,actor.farm(),employee,date);
     }
 }

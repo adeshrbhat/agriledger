@@ -60,7 +60,9 @@ public class Reports {
             result.put("recent_payments",db.rows("""
                     SELECT p.id,e.name AS employee,p.amount,p.method,p.payment_date FROM payments p
                     JOIN employees e ON e.farm_id=p.farm_id AND e.id=p.employee_id
-                    WHERE p.farm_id=? ORDER BY p.created_at DESC,p.id DESC LIMIT 5
+                    WHERE p.farm_id=? AND NOT EXISTS (
+                        SELECT 1 FROM ledger_entries l WHERE l.payment_id=p.id AND l.kind='REVERSAL')
+                    ORDER BY p.created_at DESC,p.id DESC LIMIT 5
                     """,actor.farm()));
         }
         result.put("recent_attendance",db.rows("""

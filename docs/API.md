@@ -12,7 +12,7 @@ Base path `/api/v1`. Development Swagger UI and OpenAPI JSON live at `/swagger-u
 | `/attendance`, `/attendance/bulk`, `/attendance/status` | List daily states, record sessions and update status |
 | `/work-sessions`, `/work-sessions/quote` | List, record or quote a session |
 | `/work-sessions/clock-in`, `/work-sessions/{id}/clock-out`, `/work-sessions/{id}/corrections` | Live work and corrections |
-| `/payments`, `/payments/{id}`, `/payments/{id}/reverse` | Record, retrieve and reverse |
+| `/payments`, `/payments/{id}`, `/payments/{id}/reverse`, `/payments/{id}/correction-preview`, `/payments/{id}/corrections` | Record, retrieve, reverse and replace a corrected payment |
 | `/employees/{id}/balance`, `/employees/{id}/ledger`, `/employees/{id}/ledger/adjustments` | Balance, statement and explicit corrections |
 | `/dashboard/summary`, `/dashboard/attendance`, `/dashboard/expenses` | Farm dashboard and trends |
 | `/reports/{report}`, `/reports/employee/{id}`, `/reports/employee/{id}/statement` | Reports, worker totals and CSV statements |

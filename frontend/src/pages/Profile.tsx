@@ -4,10 +4,10 @@ import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router-dom'
 import { ErrorNotice, Heading, Panel, Table, Waiting } from '../components/ui'
 import { useWorkspace } from '../contexts/workspace'
-import { useData, useSave } from '../hooks/data'
-import { api, download, query, type Balance, type Row, type Worker } from '../services/api'
+import { useData } from '../hooks/data'
+import { download, query, type Balance, type Row, type Worker } from '../services/api'
 import { dateText, hours, money } from '../utils/format'
-import { WorkerEditor } from './Employees'
+import { WorkerEditor, WorkerStatusButton } from './Employees'
 
 export default function Profile() {
   const { t } = useTranslation()
@@ -21,23 +21,19 @@ export default function Profile() {
   const summary = useData<Row>('/reports/employee/' + id)
   const sessions = useData<Row[]>(query('/work-sessions', { employeeId: id }))
   const rates = useData<Row[]>(route + '/wage-rates', owner)
-  const active = useSave((value: boolean) => api(route + '/status', 'PATCH', { active: value }))
   return <Waiting loading={employee.isPending} error={employee.error}>{employee.data && <>
     <Heading title={employee.data.name} subtitle={employee.data.code} actions={<>
       {owner && <button type="button" className="button secondary" onClick={() => setEditing(true)}><Pencil size={17}/>{t('Edit')}</button>}
-      <Link className="button secondary" to={'/attendance?employee=' + id}>{t('Quick attendance')}</Link>
+      {employee.data.active && <Link className="button secondary" to={'/attendance?employee=' + id}>{t('Quick attendance')}</Link>}
       {owner && <Link className="button primary" to={'/payments?employee=' + id}>{t('Record payment')}</Link>}
     </>}/>
     <Panel title="Employee details">
       <dl className="details"><div><dt>{t('Mobile number')}</dt><dd>{employee.data.mobile || '—'}</dd></div>
         <div><dt>{t('Joining date')}</dt><dd>{dateText(employee.data.joining_date)}</dd></div>
         <div><dt>{t('Address')}</dt><dd>{employee.data.address || '—'}</dd></div>
-        <div><dt>{t('Status')}</dt><dd>{t(employee.data.active ? 'Active' : 'Inactive')}</dd></div></dl>
+        <div><dt>{t('Status')}</dt><dd>{t(employee.data.active ? 'Active' : 'Removed')}</dd></div></dl>
       {employee.data.notes && <p>{employee.data.notes}</p>}
-      {owner && <button className="button secondary" disabled={active.isPending} onClick={() => {
-        if (window.confirm(t(employee.data?.active ? 'Deactivate this employee?' : 'Activate this employee?'))) active.mutate(!employee.data?.active)
-      }}>{t(employee.data.active ? 'Deactivate' : 'Activate')}</button>}
-      <ErrorNotice error={active.error}/>
+      {owner && <WorkerStatusButton worker={employee.data}/>}
     </Panel>
     <Panel title="Work summary"><Waiting loading={summary.isPending} error={summary.error}>
       <dl className="details"><div><dt>{t('Working days')}</dt><dd>{summary.data?.working_days}</dd></div>

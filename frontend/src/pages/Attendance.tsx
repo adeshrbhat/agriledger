@@ -6,7 +6,7 @@ import { Dialog, ErrorNotice, Field, Heading, Panel, Pager, Submit, Table, TaskS
 import { useWorkspace } from '../contexts/workspace'
 import { useAttendanceQueue } from '../hooks/attendanceQueue'
 import { useData, useFarm, useSave, useTasks, useWorkers } from '../hooks/data'
-import { api, query, type Row } from '../services/api'
+import { api, query, type Row, type Task } from '../services/api'
 import type { Draft } from '../services/attendanceDrafts'
 import { dateText, hours, money } from '../utils/format'
 
@@ -141,25 +141,38 @@ export default function Attendance() {
         ['end_time','End time', row => row.end_time ? String(row.end_time).slice(0, 5) : <span className="badge live">{t('Open')}</span>],
         ['paid_minutes','Working time', row => row.paid_minutes == null ? '—' : hours(row.paid_minutes)],
         ...(owner ? [['wages','Wages earned', row => row.wages == null ? '—' : money(row.wages)] as Column] : []),
-        ['actions','', row => !row.end_time || owner ? <button className="text-link" onClick={() => setEdit({ row, correction: Boolean(row.end_time) })}>{t(row.end_time ? 'Correction' : 'Clock out')}</button> : null],
+        ['actions','', row => !row.end_time || owner ? <button className="text-link" onClick={() => setEdit({ row, correction: Boolean(row.end_time) })}>{t(row.end_time ? 'Edit attendance' : 'Clock out')}</button> : null],
       ]}/><Pager page={page} count={sessions.data?.length ?? 0} change={setPage}/></Waiting>
     </Panel>
     <Panel title="Daily attendance"><Waiting loading={status.isPending} error={status.error}><Table rows={status.data ?? []} columns={[
       ['employee','Employee'],['work_date','Date', row => dateText(row.work_date)], ['status','Status', row => t(String(row.status))],
     ]}/></Waiting></Panel>
-    {edit && <SessionDialog {...edit} owner={owner} today={farm.data?.today} close={() => setEdit(undefined)}/>}
+    {edit && <SessionDialog {...edit} owner={owner} today={farm.data?.today} tasks={tasks.data ?? []} close={workDate => {
+      if (workDate) { setSelected(workDate); setPage(0) }
+      setEdit(undefined)
+    }}/>}
   </>
 }
 
-function SessionDialog({ row, correction, owner, today, close }: { row: Row; correction: boolean; owner: boolean; today?: string; close: () => void }) {
+function SessionDialog({ row, correction, owner, today, tasks, close }: {
+  row: Row; correction: boolean; owner: boolean; today?: string; tasks: Task[]; close: (workDate?: string) => void
+}) {
   const { t } = useTranslation()
   const isOld = row.work_date !== today
-  const save = useSave((data: FormData) => api('/work-sessions/' + row.id + (correction ? '/corrections' : '/clock-out'), 'POST',
-    { start: data.get('start'), end: data.get('end') || null, breakMinutes: Number(data.get('breakMinutes')), reason: data.get('reason') }), close)
-  return <Dialog title={correction ? 'Correction' : 'Clock out'} close={close}>
+  const [task, setTask] = useState(String(row.task_id))
+  const save = useSave((data: FormData) => api<Row>('/work-sessions/' + row.id + (correction ? '/corrections' : '/clock-out'), 'POST', {
+    end: data.get('end') || null, breakMinutes: Number(data.get('breakMinutes')), reason: data.get('reason'),
+    ...(correction && { start: data.get('start'), date: data.get('date'), taskId: Number(task), notes: data.get('notes') }),
+  }), result => close(correction ? String(result.work_date) : undefined))
+  return <Dialog title={correction ? 'Edit attendance' : 'Clock out'} close={() => close()}>
     <p>{row.employee} · {dateText(row.work_date)} · <Clock3 size={15} className="inline"/> {String(row.start_time).slice(0, 5)}</p>
     <form onSubmit={event => { event.preventDefault(); save.mutate(new FormData(event.currentTarget)) }}>
-      {correction && <Field label="Start time"><input type="time" name="start" required defaultValue={String(row.start_time).slice(0, 5)}/></Field>}
+      {correction && <>
+        <Field label="Date"><input type="date" name="date" required max={today} defaultValue={String(row.work_date)}/></Field>
+        <TaskSelect tasks={tasks.filter(item => item.active || item.id === row.task_id)} value={task} change={setTask}/>
+        <Field label="Start time"><input type="time" name="start" required defaultValue={String(row.start_time).slice(0, 5)}/></Field>
+        <Field label="Notes"><input name="notes" maxLength={500} defaultValue={String(row.notes ?? '')}/></Field>
+      </>}
       {(correction || owner) && <Field label="End time"><input type="time" name="end" required={correction || isOld} defaultValue={row.end_time ? String(row.end_time).slice(0, 5) : undefined}/></Field>}
       <Field label="Unpaid break (minutes)"><input name="breakMinutes" type="number" min="0" max="1439" inputMode="numeric" defaultValue={Number(row.break_minutes ?? 0)} required/></Field>
       {(correction || owner) && <Field label="Reason"><input name="reason" maxLength={500} required={correction || isOld}/></Field>}

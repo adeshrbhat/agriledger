@@ -25,10 +25,11 @@ export function query(path: string, values: Record<string, string | number | boo
 
 async function send(path: string, method: string, data?: unknown, key?: string, token = accessToken) {
   const headers = new Headers()
+  const multipart = data instanceof FormData
   if (token) headers.set('Authorization', 'Bearer ' + token)
-  if (data !== undefined) headers.set('Content-Type', 'application/json')
+  if (data !== undefined && !multipart) headers.set('Content-Type', 'application/json')
   if (key) headers.set('Idempotency-Key', key)
-  const response = await fetch('/api/v1' + path, { method, headers, body: data === undefined ? undefined : JSON.stringify(data) })
+  const response = await fetch('/api/v1' + path, { method, headers, body: multipart ? data : data === undefined ? undefined : JSON.stringify(data) })
   if (!response.ok) {
     if (response.status === 401 && path !== '/auth/login' && accessToken === token) expired?.()
     const problem = await response.json().catch(() => ({}))
@@ -42,9 +43,13 @@ export async function api<T>(path: string, method = 'GET', data?: unknown, key?:
   return response.status === 204 ? undefined as T : response.json()
 }
 
-export async function download(path: string, name: string) {
+export async function exportBlob(path: string) {
   const response = await send(path, 'GET')
-  const url = URL.createObjectURL(await response.blob())
+  return response.blob()
+}
+
+export async function download(path: string, name: string) {
+  const url = URL.createObjectURL(await exportBlob(path))
   const link = document.createElement('a')
   link.href = url
   link.download = name

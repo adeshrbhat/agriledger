@@ -3,12 +3,19 @@ import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { Dialog, ErrorNotice, Field, Heading, Panel, Pager, Submit, Table, TaskSelect, Waiting, WorkerSelect, type Column } from '../components/ui'
+import { PlantationFields } from '../components/business'
 import { useWorkspace } from '../contexts/workspace'
 import { useAttendanceQueue } from '../hooks/attendanceQueue'
 import { useData, useFarm, useSave, useTasks, useWorkers } from '../hooks/data'
 import { api, query, type Row, type Task } from '../services/api'
 import type { Draft } from '../services/attendanceDrafts'
 import { dateText, hours, money } from '../utils/format'
+
+function workScope(data:FormData) {
+  const plantationId=Number(data.get('plantationId'))
+  const blockId=Number(data.get('blockId'))
+  return plantationId ? {plantationId,blockId:blockId||undefined} : undefined
+}
 
 function dayOffset(date: string, days: number) {
   const result = new Date(date + 'T00:00:00Z')
@@ -22,6 +29,8 @@ export default function Attendance() {
   const farm = useFarm()
   const workers = useWorkers(true)
   const tasks = useTasks()
+  const plantations=useData<Row[]>('/business/plantations',owner)
+  const blocks=useData<Row[]>('/business/blocks',owner)
   const offline = useAttendanceQueue()
   const [params] = useSearchParams()
   const [worker, setWorker] = useState(params.get('employee') ?? '')
@@ -44,7 +53,7 @@ export default function Attendance() {
   const monthly = useData<Row[]>(query('/dashboard/attendance', { from, to }), view === 'month' && Boolean(date))
   const save = useSave((item: Draft) => api('/work-sessions', 'POST', item), () => { setKey(crypto.randomUUID()); setPreview(undefined) })
   const bulk = useSave((items: Draft[]) => api('/attendance/bulk', 'POST', { sessions: items }), () => setDrafts([]))
-  const live = useSave((data: FormData) => api('/work-sessions/clock-in', 'POST', { employeeId: Number(worker), taskId: Number(task), notes: data.get('notes') }))
+  const live = useSave((data: FormData) => api('/work-sessions/clock-in', 'POST', { employeeId: Number(worker), taskId: Number(task), notes: data.get('notes'), scope:workScope(data) }))
   const setStatus = useSave((data: FormData) => api('/attendance/status', 'PUT', { employeeId: Number(worker), date, status: data.get('status') }))
   const quote = async (draft: Draft) => {
     try {
@@ -63,7 +72,7 @@ export default function Attendance() {
     if (mode === 'status') { if (offline.online) setStatus.mutate(data); return }
     const draft = { employeeId: Number(worker), taskId: Number(task), date, start: String(data.get('start')), end: String(data.get('end')),
       breakMinutes: Number(data.get('breakMinutes')), notes: String(data.get('notes') ?? ''), requestKey: key,
-      overrideRate: data.get('overrideRate') ? String(data.get('overrideRate')) : null, overrideReason: String(data.get('overrideReason') ?? '') }
+      overrideRate: data.get('overrideRate') ? String(data.get('overrideRate')) : null, overrideReason: String(data.get('overrideReason') ?? ''), scope:workScope(data) }
     const action = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value')
     if (action === 'preview') { void quote(draft); return }
     if (action === 'queue') {
@@ -79,13 +88,14 @@ export default function Attendance() {
   return <>
     <Heading title="Attendance" subtitle="Log completed work, live sessions and daily attendance."/>
     <Panel title="Quick attendance" actions={<span className="tag"><CalendarDays size={15}/>{dateText(date)}</span>}>
-      <ErrorNotice error={workers.error ?? tasks.error ?? farm.error}/>
+      <ErrorNotice error={workers.error ?? tasks.error ?? farm.error ?? plantations.error ?? blocks.error}/>
       <div className="tabs">{[['manual','Manual entry'],['live','Clock-in'],['status','Status']].map(([value,label]) =>
         <button className={mode === value ? 'selected' : ''} key={value} onClick={() => { setMode(value); setPreview(undefined); setPreviewError(null) }}>{t(label)}</button>)}</div>
       <form onSubmit={event => void submit(event)} onChange={() => { setPreview(undefined); setPreviewError(null) }}>
         <div className="form-grid">
           <WorkerSelect workers={workers.data ?? []} value={worker} change={setWorker}/>
           {mode !== 'status' && <TaskSelect tasks={activeTasks} value={task} change={setTask}/>}
+          {mode!=='status'&&owner&&Boolean(plantations.data?.length)&&<PlantationFields plantations={plantations.data??[]} blocks={blocks.data??[]}/>}
           {mode !== 'live' && <Field label="Date"><input type="date" value={date} max={farm.data?.today} required onChange={event => { setSelected(event.target.value); setPage(0) }}/></Field>}
           {mode === 'status' && <Field label="Status"><select name="status">{['PRESENT','ABSENT','HALF_DAY','LEAVE'].map(value => <option key={value} value={value}>{t(value)}</option>)}</select></Field>}
           {mode === 'manual' && <><Field label="Start time"><input type="time" name="start" defaultValue="08:00" required/></Field>
@@ -137,6 +147,7 @@ export default function Attendance() {
       </div></Waiting>}
       <Waiting loading={sessions.isPending} error={sessions.error}><Table rows={sessions.data ?? []} columns={[
         ['employee','Employee'], ['task','Task', row => i18n.language === 'kn' && row.kannada_name || row.task],
+        ...(owner&&Boolean(plantations.data?.length) ? [['plantation','Plantation'] as Column] : []),
         ['work_date','Date', row => dateText(row.work_date)], ['start_time','Start time', row => String(row.start_time).slice(0, 5)],
         ['end_time','End time', row => row.end_time ? String(row.end_time).slice(0, 5) : <span className="badge live">{t('Open')}</span>],
         ['paid_minutes','Working time', row => row.paid_minutes == null ? '—' : hours(row.paid_minutes)],

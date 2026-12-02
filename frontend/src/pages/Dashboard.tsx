@@ -2,11 +2,13 @@ import { ArrowDownToLine, CalendarCheck, Clock3, IndianRupee, Plus, Users, Walle
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { Heading, Panel, Table, Waiting } from '../components/ui'
+import { Field, Heading, Panel, Table, Waiting } from '../components/ui'
 import { useWorkspace } from '../contexts/workspace'
-import { useData } from '../hooks/data'
-import type { Row } from '../services/api'
+import { useData, useFarm } from '../hooks/data'
+import { query, type Row } from '../services/api'
 import { dateText, hours, money } from '../utils/format'
+import { useState } from 'react'
+import { dates, type Preset } from '../utils/periods'
 
 type DashboardData = {
   active_employees: number; present: number; absent: number; open_sessions: number; paid_minutes: number
@@ -36,6 +38,7 @@ export default function Dashboard() {
       <Link className="button secondary" to="/attendance"><Plus size={18}/>{t('Quick attendance')}</Link>
       {owner && <Link className="button primary" to="/payments"><Wallet size={18}/>{t('Record payment')}</Link>}
     </>}/>
+    {owner&&<BusinessHighlights/>}
     <Waiting loading={result.isPending} error={result.error}>
       {d && <>
         <div className="metrics">{tiles.map(({ title, value, icon: Icon, color, ...extra }) =>
@@ -87,4 +90,32 @@ export default function Dashboard() {
       </>}
     </Waiting>
   </>
+}
+
+function BusinessHighlights() {
+  const {t}=useTranslation()
+  const today=useFarm().data?.today
+  const [preset,setPreset]=useState<Preset>('This month')
+  const [customFrom,setCustomFrom]=useState('')
+  const [customTo,setCustomTo]=useState('')
+  const custom=preset==='Custom dates'
+  const range=custom ? {from:customFrom,to:customTo} : today ? dates(preset,today) : {from:'',to:''}
+  const overview=useData<Row>(query('/business/overview',range),Boolean(range.from&&range.to))
+  return <Panel title="Plantation finances" actions={<div className="actions">
+    <Link className="text-link" to="/finance?entry=EXPENSE">{t('Add expense')}</Link>
+    <Link className="text-link" to="/finance?entry=INCOME">{t('Add income')}</Link>
+    <Link className="text-link" to="/inventory?entry=CONSUME">{t('Record stock usage')}</Link>
+    <Link className="text-link" to="/statements">{t('Statements & Downloads')}</Link>
+  </div>}>
+    <div className="filters"><Field label="Date range"><select value={preset} onChange={event=>setPreset(event.target.value as Preset)}>
+      {['Today','Yesterday','This week','Last week','This month','Last month','This quarter','This calendar year','Current financial year','Custom dates']
+        .map(value=><option key={value} value={value}>{t(value)}</option>)}
+    </select></Field>
+    {custom&&<><Field label="From"><input type="date" value={customFrom} max={customTo||today} onChange={event=>setCustomFrom(event.target.value)}/></Field>
+      <Field label="To"><input type="date" value={customTo} min={customFrom} max={today} onChange={event=>setCustomTo(event.target.value)}/></Field></>}</div>
+    <Waiting loading={Boolean(range.from&&range.to)&&overview.isPending} error={overview.error}>{overview.data&&<div className="metrics">
+      {([['Operating income','income'],['Net profit','profit'],['Cash balance','cash'],['Inventory value','stock_value']] as const)
+        .map(([label,key])=><div className="metric" key={key}><h2>{t(label)}</h2><strong>{money(overview.data?.[key])}</strong></div>)}
+    </div>}</Waiting>
+  </Panel>
 }

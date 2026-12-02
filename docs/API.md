@@ -18,6 +18,14 @@ Base path `/api/v1`. Development Swagger UI and OpenAPI JSON live at `/swagger-u
 | `/reports/{report}`, `/reports/employee/{id}`, `/reports/employee/{id}/statement` | Reports, worker totals and CSV statements |
 | `/analytics/summary`, `/analytics/expense-trends`, `/analytics/anomalies` | Authenticated read-only Flask reports through Java |
 | `/audit-logs`, `/settings` | Owner audit and farm settings |
+| `/business/overview`, `/business/overview/reminders` | Period finance metrics and data-derived alerts |
+| `/business/accounts`, `/business/transactions`, `/business/invoices`, `/business/budgets` | Finance accounts, journals, partial settlements and budgets |
+| `/business/transactions/{id}/attachments` | Owner-only receipt listing, upload and download |
+| `/business/plantations`, `/business/blocks`, `/business/contacts` | Plantations, blocks, buyers and suppliers |
+| `/business/inventory/{items,warehouses,balances,operations}` | Inventory master data, balances, movement history and linked operations |
+| `/business/assignments`, `/business/payroll/{preview,approve}` | Work assignments, payroll preview and approval |
+| `/business/assets`, `/business/assets/services`, `/business/observations` | Equipment, servicing and manual field records |
+| `/business/statements/preview`, `/business/statements/{reference}/{format}` | Generate scoped snapshots and export PDF, XLSX, DOCX, CSV, HTML or ZIP |
 
 Send `Authorization: Bearer <accessToken>` after login. Swagger has an **Authorize** button. Use a UUID header `Idempotency-Key` for each payment and reuse it on a retry. Send a UUID `requestKey` in session and ledger-adjustment bodies. Use a new UUID for each intended new transaction.
 

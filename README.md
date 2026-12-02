@@ -2,6 +2,8 @@
 
 AgriLedger tracks attendance, earned wages, irregular payments and running balances for a farm workforce. Owners manage the ledger and reports. Supervisors record work and view attendance.
 
+Owners can also manage plantation finances, stock, purchases, harvests, processing and sales. See the [plantation workflow guide](docs/PLANTATION_WORKFLOWS.md) and the [implementation checklist](IMPLEMENTATION_CHECKLIST.md).
+
 ![AgriLedger dashboard](docs/screenshots/dashboard.png)
 
 [Mobile attendance screenshot](docs/screenshots/mobile-attendance.png)

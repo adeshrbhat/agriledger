@@ -1,5 +1,7 @@
 # Using AgriLedger
 
+For finance, inventory, plantation operations and downloads, see the [plantation workflow guide](PLANTATION_WORKFLOWS.md).
+
 ## First setup
 
 1. Sign in as the owner. Update the farm name and location in **Settings**.

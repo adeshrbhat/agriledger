@@ -9,6 +9,7 @@ export type Draft = {
   requestKey: string
   overrideRate: string | null
   overrideReason: string
+  scope?: { plantationId: number; blockId?: number }
 }
 export type QueuedDraft = { requestKey: string; scope: string; draft: Draft; issue?: string }
 

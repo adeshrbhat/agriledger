@@ -245,6 +245,109 @@ class LedgerIntegrationTest {
         call("POST","/auth/login",null,Map.of("username","missing","password","incorrect"),null).json(401);
     }
 
+    @Test
+    void plantationFinanceBalancesAndStatementsUseInclusiveDates() throws Exception {
+        String owner=login("owner",OWNER_PASSWORD);
+        String supervisor=login("supervisor",SUPERVISOR_PASSWORD);
+        var accounts=call("GET","/business/accounts",owner,null,null).json(200);
+        long cash=code(accounts,"CASH"), income=code(accounts,"OTHER_INCOME"), expenses=code(accounts,"OPERATIONS");
+        long bank=business(owner,"/accounts",Map.of("name","Bank "+unique(),"kind","BANK","lastDigits","1234")).get("id").asLong();
+        var firstDay=DAY.minusYears(5);
+        var next=firstDay.plusDays(1).toString();
+        business(owner,"/transactions",Map.of("date",firstDay.toString(),"kind","OPENING","accountId",cash,"amount","1000"));
+        var entry=new HashMap<>(Map.<String,Object>of("date",next,"kind","INCOME","accountId",cash,"otherAccountId",income,"amount","200","requestKey",unique()));
+        var first=call("POST","/business/transactions",owner,entry,null).json(200).get("id").asLong();
+        assertThat(call("POST","/business/transactions",owner,entry,null).json(200).get("id").asLong()).isEqualTo(first);
+        business(owner,"/transactions",Map.of("date",next,"kind","EXPENSE","accountId",cash,"otherAccountId",expenses,"amount","50"));
+        business(owner,"/transactions",Map.of("date",next,"kind","TRANSFER","accountId",cash,"otherAccountId",bank,"amount","100"));
+        long supplier=business(owner,"/contacts",Map.of("name","Supplier "+unique(),"kind","SUPPLIER")).get("id").asLong();
+        long invoice=business(owner,"/transactions",Map.of("date",next,"kind","CREDIT_EXPENSE","otherAccountId",expenses,"amount","120","contactId",supplier)).get("id").asLong();
+        business(owner,"/transactions",Map.of("date",next,"kind","SETTLE","accountId",cash,"documentId",invoice,"amount","20"));
+        var overview=call("GET","/business/overview?from="+next+"&to="+next,owner,null,null).json(200);
+        assertMoney(overview,"income","200"); assertMoney(overview,"payable","100");
+        assertMoney(overview,"profit","30");
+        var filters=Map.of("from",next,"to",next,"modules",List.of("CASH_BANK"),"accountId",cash);
+        call("POST","/business/statements/preview",supervisor,filters,null).json(403);
+        var snapshot=call("POST","/business/statements/preview",owner,filters,null).json(200);
+        var totals=snapshot.get("sections").get(0).get("rows").get(0);
+        assertThat(totals.get(1).decimalValue()).isEqualByComparingTo("1000");
+        assertThat(totals.get(5).decimalValue()).isEqualByComparingTo("1030");
+        assertThat(snapshot.get("sections").get(1).get("count").asInt()).isEqualTo(4);
+        var journalCount=db.queryForObject("SELECT count(*) FROM (SELECT journal_id FROM business_lines GROUP BY journal_id HAVING sum(amount)<>0) bad",Long.class);
+        assertThat(journalCount).isZero();
+    }
+
+    @Test
+    void stockMovesConserveValueAndRejectConcurrentOverissue() throws Exception {
+        String owner=login("owner",OWNER_PASSWORD);
+        var warehouse=business(owner,"/inventory/warehouses",Map.of("name","Source "+unique())).get("id").asLong();
+        var destination=business(owner,"/inventory/warehouses",Map.of("name","Store "+unique())).get("id").asLong();
+        long item=stockItem(owner,"INPUT");
+        long cash=code(call("GET","/business/accounts",owner,null,null).json(200),"CASH");
+        var date=DAY.toString();
+        business(owner,"/inventory/operations",Map.of("kind","PURCHASE","itemId",item,"warehouseId",warehouse,
+                "quantity","10","amount","100","cashAccountId",cash,"date",date));
+        business(owner,"/inventory/operations",Map.of("kind","TRANSFER","itemId",item,"warehouseId",warehouse,
+                "destinationId",destination,"quantity","3","date",date));
+        try(var executor=Executors.newVirtualThreadPerTaskExecutor()){
+            Callable<Integer> move=()->call("POST","/business/inventory/operations",owner,Map.of("kind","CONSUME","itemId",item,
+                    "warehouseId",warehouse,"quantity","4","date",date,"requestKey",unique()),null).status;
+            var first=executor.submit(move); var second=executor.submit(move);
+            assertThat(List.of(first.get(15,TimeUnit.SECONDS),second.get(15,TimeUnit.SECONDS))).containsExactlyInAnyOrder(200,409);
+        }
+        assertThat(db.queryForObject("SELECT sum(quantity) FROM stock_moves WHERE item_id=?",java.math.BigDecimal.class,item)).isEqualByComparingTo("6");
+        assertThat(db.queryForObject("SELECT sum(value) FROM stock_moves WHERE item_id=?",java.math.BigDecimal.class,item)).isEqualByComparingTo("60");
+
+        long plant=business(owner,"/plantations",Map.of("name","Estate "+unique(),"area","2.5","unit","ACRE")).get("id").asLong();
+        long raw=stockItem(owner,"RAW"), finished=stockItem(owner,"FINISHED");
+        business(owner,"/inventory/operations",Map.of("kind","HARVEST","itemId",raw,"warehouseId",warehouse,
+                "quantity","8","date",date,"scope",Map.of("plantationId",plant)));
+        business(owner,"/inventory/operations",Map.of("kind","PROCESS","itemId",raw,"warehouseId",warehouse,
+                "quantity","8","outputItemId",finished,"outputQuantity","4","amount","20","cashAccountId",cash,"date",date));
+        var sale=business(owner,"/inventory/operations",Map.of("kind","SALE","itemId",finished,"warehouseId",warehouse,
+                "quantity","2","amount","100","cashAccountId",cash,"date",date));
+        assertThat(db.queryForObject("SELECT sum(value) FROM stock_moves WHERE item_id=?",java.math.BigDecimal.class,finished)).isEqualByComparingTo("10");
+        business(owner,"/inventory/operations/"+sale.get("id").asLong()+"/reverse",Map.of("date",date,"reason","Corrected sale"));
+        assertThat(db.queryForObject("SELECT sum(value) FROM stock_moves WHERE item_id=?",java.math.BigDecimal.class,finished)).isEqualByComparingTo("20");
+    }
+
+    @Test
+    void payrollApprovalDoesNotDoubleBookAttendanceOrSettlement() throws Exception {
+        String owner=login("owner",OWNER_PASSWORD);
+        long worker=worker(owner,"Payroll worker "+unique()), task=task(owner,"Payroll task "+unique(),"100");
+        session(owner,worker,task,DAY,"08:00","09:00");
+        String from=DAY.toString();
+        var key=unique();
+        var input=Map.of("from",from,"to",from,"requestKey",key);
+        assertThat(call("GET","/business/payroll/preview?from="+from+"&to="+from,owner,null,null).json(200).size()).isPositive();
+        long approved=call("POST","/business/payroll/approve",owner,input,null).json(200).get("id").asLong();
+        assertThat(call("POST","/business/payroll/approve",owner,input,null).json(200).get("id").asLong()).isEqualTo(approved);
+        long cash=code(call("GET","/business/accounts",owner,null,null).json(200),"CASH");
+        call("POST","/payments",owner,Map.of("employeeId",worker,"date",from,"amount","60","method","CASH","businessAccountId",cash),unique()).json(200);
+        assertMoney(balance(owner,worker),"balance","40");
+        assertThat(db.queryForObject("SELECT count(*) FROM business_journals WHERE employee_id=?",Long.class,worker)).isEqualTo(2);
+        assertThat(db.queryForObject("""
+                SELECT sum(l.amount) FROM business_lines l JOIN business_journals j ON j.id=l.journal_id AND j.farm_id=l.farm_id
+                WHERE j.employee_id=? AND l.account_id=?
+                """,java.math.BigDecimal.class,worker,cash)).isEqualByComparingTo("-60");
+    }
+
+    private JsonNode business(String token,String path,Map<String,Object> body) throws Exception {
+        var data=new HashMap<>(body);
+        data.putIfAbsent("requestKey",unique());
+        return call("POST","/business"+path,token,data,null).json(200);
+    }
+
+    private long stockItem(String owner,String kind) throws Exception {
+        return business(owner,"/inventory/items",Map.of("name","Item "+unique(),"sku",unique(),"category","QA","kind",kind,
+                "unit","kg","reorderLevel","1")).get("id").asLong();
+    }
+
+    private long code(JsonNode accounts,String code) {
+        for(var account:accounts) if(code.equals(account.get("code").asString())) return account.get("id").asLong();
+        throw new IllegalStateException("Missing account "+code);
+    }
+
     private long worker(String token,String name) throws Exception {
         return call("POST","/employees",token,Map.of("name",name,"joiningDate",DAY.minusDays(1).toString(),"defaultRate","60.00"),null)
                 .json(200).get("id").asLong();

@@ -19,3 +19,5 @@
 - [ ] Improve offline conflict editing and expand forecasting and exports
 
 See [PROJECT_STATUS.md](PROJECT_STATUS.md) for the full handoff and [TESTING.md](docs/TESTING.md) for measured results.
+
+The plantation expansion is tracked in the [implementation checklist](IMPLEMENTATION_CHECKLIST.md).

@@ -10,6 +10,8 @@ The owner manages workers, rates, payments, reports, audit history and accounts.
 
 ## What is built
 
+The plantation expansion adds farm finances, inventory and production workflows, payroll approvals, equipment and an authenticated statement generator. See the [plantation workflow guide](docs/PLANTATION_WORKFLOWS.md) and the [implementation checklist](IMPLEMENTATION_CHECKLIST.md) for the new scope and remaining requirements.
+
 | Area | Implemented |
 | --- | --- |
 | Accounts | One-hour JWT access sessions, BCrypt, logout with server-side revocation, login throttling, owner-managed password reset and farm-scoped permissions |

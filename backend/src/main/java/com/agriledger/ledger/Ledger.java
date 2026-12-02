@@ -2,6 +2,7 @@ package com.agriledger.ledger;
 
 import static com.agriledger.common.Database.*;
 import com.agriledger.audit.Audit;
+import com.agriledger.business.LabourPosting;
 import com.agriledger.common.*;
 import com.agriledger.employee.EmployeeRepository;
 import com.agriledger.farm.FarmClock;
@@ -20,15 +21,17 @@ import org.springframework.web.bind.annotation.*;
 @Service
 public class Ledger {
     private final Database db;
+    private final LabourPosting labour;
 
-    public Ledger(Database db) { this.db = db; }
+    public Ledger(Database db,LabourPosting labour) { this.db = db; this.labour=labour; }
 
     public void append(Actor actor, long employee, LocalDate date, String kind, BigDecimal amount,
                        Long session, Long payment, String reason) {
-        db.sql.update("""
+        long entry=db.sql.queryForObject("""
                 INSERT INTO ledger_entries(farm_id,employee_id,entry_date,kind,amount,session_id,payment_id,reason,recorded_by)
-                VALUES (?,?,?,?,?,?,?,?,?)
-                """,actor.farm(),employee,date,kind,amount,session,payment,reason,actor.id());
+                VALUES (?,?,?,?,?,?,?,?,?) RETURNING id
+                """,Long.class,actor.farm(),employee,date,kind,amount,session,payment,reason,actor.id());
+        labour.mirror(actor,entry,employee,date,kind,amount,payment);
     }
 
     public boolean appendAdjustment(Actor actor, long employee, LocalDate date, BigDecimal amount,
@@ -43,10 +46,11 @@ public class Ledger {
                 throw DomainError.conflict("This adjustment key was already used for a different request.");
             return false;
         }
-        db.sql.update("""
+        long entry=db.sql.queryForObject("""
                 INSERT INTO ledger_entries(farm_id,employee_id,entry_date,kind,amount,reason,recorded_by,request_key,request_hash)
-                VALUES (?,?,?,?,?,?,?,?,?)
-                """,actor.farm(),employee,date,kind,amount,reason,actor.id(),key,hash);
+                VALUES (?,?,?,?,?,?,?,?,?) RETURNING id
+                """,Long.class,actor.farm(),employee,date,kind,amount,reason,actor.id(),key,hash);
+        labour.mirror(actor,entry,employee,date,kind,amount,null);
         return true;
     }
 

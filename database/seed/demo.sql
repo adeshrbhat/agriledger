@@ -83,6 +83,21 @@ BEGIN
                 VALUES (1,worker_id,demo_today-(idx%3),'PAYMENT',-paid,payment_id,owner_id);
         END IF;
     END LOOP;
+    INSERT INTO business_journals(farm_id,posted_on,kind,description,source_key,recorded_by,employee_id,created_at)
+    SELECT l.farm_id,l.entry_date,'WORKER_'||l.kind,'Worker ledger #'||l.id,'worker-ledger:'||l.id,
+           l.recorded_by,l.employee_id,l.created_at
+    FROM ledger_entries l JOIN employees e ON e.farm_id=l.farm_id AND e.id=l.employee_id
+    WHERE e.farm_id=1 AND e.notes='Synthetic demonstration worker' AND l.amount<>0
+    ON CONFLICT (farm_id,source_key) DO NOTHING;
+
+    INSERT INTO business_lines(farm_id,journal_id,account_id,amount)
+    SELECT l.farm_id,j.id,a.id,line.amount
+    FROM ledger_entries l JOIN business_journals j ON j.farm_id=l.farm_id AND j.source_key='worker-ledger:'||l.id
+    CROSS JOIN LATERAL (VALUES ('WAGES_PAYABLE',-l.amount),
+        (CASE WHEN l.kind='PAYMENT' THEN 'LABOUR_CLEARING' ELSE 'LABOUR' END,l.amount)) AS line(code,amount)
+    JOIN business_accounts a ON a.farm_id=l.farm_id AND a.code=line.code
+    WHERE l.farm_id=1 AND NOT EXISTS (SELECT 1 FROM business_lines b WHERE b.farm_id=j.farm_id AND b.journal_id=j.id);
+
     INSERT INTO audit_logs(farm_id,user_id,action,entity_id,reason)
         VALUES (1,owner_id,'DEMO_SEEDED',1,'Added 15 fictional workers and synthetic ledger data');
 END

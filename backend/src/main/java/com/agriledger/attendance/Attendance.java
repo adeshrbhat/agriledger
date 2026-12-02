@@ -2,6 +2,8 @@ package com.agriledger.attendance;
 
 import static com.agriledger.common.Database.*;
 import com.agriledger.audit.Audit;
+import com.agriledger.business.Finance;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.agriledger.common.*;
 import com.agriledger.employee.EmployeeRepository;
 import com.agriledger.farm.FarmClock;
@@ -27,22 +29,24 @@ public class Attendance {
     private final FarmClock clock;
     private final Ledger ledger;
     private final Audit audit;
+    private final Finance finance;
 
-    public Attendance(Database db, EmployeeRepository employees, FarmClock clock, Ledger ledger, Audit audit) {
+    public Attendance(Database db, EmployeeRepository employees, FarmClock clock, Ledger ledger, Audit audit, Finance finance) {
         this.db = db;
         this.employees = employees;
         this.clock = clock;
         this.ledger = ledger;
         this.audit = audit;
+        this.finance=finance;
     }
 
     public record Session(@Positive long employeeId, @Positive long taskId, @NotNull LocalDate date,
                           @NotNull LocalTime start, @NotNull LocalTime end, @Min(0) @Max(1439) int breakMinutes,
                           @Size(max=500) String notes, @NotNull UUID requestKey,
                           @PositiveOrZero @Digits(integer=10,fraction=2) BigDecimal overrideRate,
-                          @Size(max=500) String overrideReason) {}
+                          @Size(max=500) String overrideReason,@Valid @JsonInclude(JsonInclude.Include.NON_NULL) Finance.Scope scope) {}
     public record Batch(@NotEmpty @Size(max=50) List<@Valid Session> sessions) {}
-    public record ClockIn(@Positive long employeeId, @Positive long taskId, @Size(max=500) String notes) {}
+    public record ClockIn(@Positive long employeeId, @Positive long taskId, @Size(max=500) String notes,@Valid Finance.Scope scope) {}
     public record ClockOut(@Min(0) @Max(1439) int breakMinutes, LocalTime end, @Size(max=500) String reason) {}
     public record Correction(@NotNull LocalTime start, @NotNull LocalTime end,
                              @Min(0) @Max(1439) int breakMinutes, @NotBlank @Size(max=500) String reason,
@@ -61,10 +65,12 @@ public class Attendance {
         if (from.isAfter(to)) throw DomainError.invalid("Invalid date range.");
         return db.rows("""
                 SELECT s.id,s.employee_id,e.name AS employee,s.task_id,t.name AS task,t.kannada_name,
-                    s.work_date,s.start_time,s.end_time,s.break_minutes,s.paid_minutes,s.notes
+                    s.work_date,s.start_time,s.end_time,s.break_minutes,s.paid_minutes,s.notes,p.name AS plantation,b.name AS block
                 """ + (actor.owner() ? ",s.hourly_rate,s.wages " : "") + """
                 FROM work_sessions s JOIN employees e ON e.id=s.employee_id AND e.farm_id=s.farm_id
                 JOIN tasks t ON t.id=s.task_id AND t.farm_id=s.farm_id
+                LEFT JOIN plantations p ON p.farm_id=s.farm_id AND p.id=s.plantation_id
+                LEFT JOIN plantation_blocks b ON b.farm_id=s.farm_id AND b.plantation_id=s.plantation_id AND b.id=s.block_id
                 WHERE s.farm_id=? AND (cast(? AS bigint) IS NULL OR s.employee_id=?) AND s.work_date BETWEEN ? AND ?
                 ORDER BY s.work_date DESC,s.start_time DESC,s.id DESC LIMIT ? OFFSET ?
                 """,actor.farm(),employeeId,employeeId,from,to,size,offset(page,size));
@@ -104,11 +110,12 @@ public class Attendance {
         employees.lock(input.employeeId(),actor.farm());
         var stamp = clock.now(actor.farm()).truncatedTo(ChronoUnit.MINUTES);
         assertWorker(actor,input.employeeId(),stamp.toLocalDate());
+        finance.validateScope(actor,input.scope());
         assertTask(actor,input.taskId());
         requireCompatibleStatus(actor,input.employeeId(),stamp.toLocalDate());
         checkOverlap(actor,input.employeeId(),stamp.toLocalDate(),stamp.toLocalTime(),null,0);
         var row = insert(actor,input.employeeId(),input.taskId(),stamp.toLocalDate(),stamp.toLocalTime(),
-                null,0,null,null,null,input.notes(),null,null);
+                null,0,null,null,null,input.notes(),null,null,input.scope());
         audit.record(actor,"CLOCK_IN",(long)row.get("id"),"","",row);
         return response(actor,row);
     }
@@ -257,6 +264,7 @@ public class Attendance {
         }
         if (input.date().isAfter(clock.now(actor.farm()).toLocalDate())) throw DomainError.invalid("Work date is in the future.");
         assertWorker(actor,input.employeeId(),input.date());
+        finance.validateScope(actor,input.scope());
         assertTask(actor,input.taskId());
         requireCompatibleStatus(actor,input.employeeId(),input.date());
         int minutes = Wages.paidMinutes(input.start(),input.end(),input.breakMinutes());
@@ -264,7 +272,7 @@ public class Attendance {
         var rate = input.overrideRate() == null ? rate(actor,input.employeeId(),input.taskId(),input.date()) : input.overrideRate();
         var wages = Wages.earned(minutes,rate);
         var row = insert(actor,input.employeeId(),input.taskId(),input.date(),input.start(),input.end(),input.breakMinutes(),
-                minutes,rate,wages,input.notes(),input.requestKey(),hash);
+                minutes,rate,wages,input.notes(),input.requestKey(),hash,input.scope());
         long id = (long)row.get("id");
         ledger.append(actor,input.employeeId(),input.date(),"WAGE",wages,id,null,"");
         present(actor,input.employeeId(),input.date());
@@ -274,11 +282,13 @@ public class Attendance {
 
     private Map<String,Object> insert(Actor actor, long employee, long task, LocalDate date, LocalTime start,
                                       LocalTime end, int unpaid, Integer paid, BigDecimal rate, BigDecimal wages,
-                                      String notes, UUID key, String hash) {
+                                      String notes, UUID key, String hash, Finance.Scope scope) {
         return db.one("""
                 INSERT INTO work_sessions(farm_id,employee_id,task_id,work_date,start_time,end_time,break_minutes,
-                    paid_minutes,hourly_rate,wages,notes,request_key,request_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *
-                """,actor.farm(),employee,task,date,start,end,unpaid,paid,rate,wages,clean(notes),key,hash);
+                    paid_minutes,hourly_rate,wages,notes,request_key,request_hash,plantation_id,block_id)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *
+                """,actor.farm(),employee,task,date,start,end,unpaid,paid,rate,wages,clean(notes),key,hash,
+                scope==null?null:scope.plantationId(),scope==null?null:scope.blockId());
     }
 
     private Map<String,Object> session(Actor actor,long id) {

@@ -1,5 +1,7 @@
 # PostgreSQL schema
 
+Migrations V5–V10 add plantations and blocks, contacts, the chart of accounts, journal headers and lines, stock warehouses/items/operations/moves, statement snapshots, work assignments, payroll selections, operational registers and receipt attachments. Each nonzero worker ledger entry has one balanced journal identified by its source key. Stock balances are derived from signed movements. Statement snapshots are scoped to the requesting farm and user.
+
 Flyway is the migration source of truth. All workforce and financial queries take the farm ID from the signed-in account. Composite foreign keys protect cross-farm references in addition to application filters. A farm can have many employees and users. The MVP bootstraps one farm and up to two fixed-role accounts.
 
 ```mermaid

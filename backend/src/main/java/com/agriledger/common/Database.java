@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.util.*;
 import org.springframework.jdbc.core.ColumnMapRowMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -25,7 +26,8 @@ public class Database {
         }
     };
     public final JdbcTemplate sql;
-    public Database(JdbcTemplate sql) { this.sql = sql; }
+    private final NamedParameterJdbcTemplate named;
+    public Database(JdbcTemplate sql) { this.sql = sql; this.named = new NamedParameterJdbcTemplate(sql); }
 
     public Map<String,Object> one(String query, Object... args) {
         return rows(query,args).stream().findFirst()
@@ -34,6 +36,10 @@ public class Database {
 
     public List<Map<String,Object>> rows(String query, Object... args) {
         return sql.query(query,ROWS,args);
+    }
+
+    public List<Map<String,Object>> namedRows(String query,Map<String,?> args) {
+        return named.query(query,args,ROWS);
     }
 
     public static String clean(String text) { return text == null ? "" : text.strip(); }

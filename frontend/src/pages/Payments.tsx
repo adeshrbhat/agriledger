@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { Dialog, ErrorNotice, Field, Heading, Panel, Pager, Submit, Table, Waiting, WorkerSelect } from '../components/ui'
+import { Picker } from '../components/business'
 import { useData, useFarm, useSave, useWorkers } from '../hooks/data'
 import { useOnline } from '../hooks/online'
 import { api, query, type Balance, type Row, type Worker } from '../services/api'
@@ -78,6 +79,7 @@ function PaymentForm({ workers, initialWorker = '', today, original, onSaved }: 
   const [approved, setApproved] = useState(0)
   const [key, setKey] = useState(() => crypto.randomUUID())
   const [invalid, setInvalid] = useState('')
+  const accounts = useData<Row[]>('/business/accounts')
   const date = day || today || ''
   const path = original ? '/payments/' + original.id : '/payments'
   const balance = useData<Balance>(query(original ? path + '/correction-preview' : '/employees/' + worker + '/balance', { date }), Boolean(worker && date))
@@ -87,6 +89,7 @@ function PaymentForm({ workers, initialWorker = '', today, original, onSaved }: 
   const save = useSave((data: FormData) => {
     const payment = {
       employeeId: Number(worker), amount: rupees(amountPaise), date, method: data.get('method'),
+      businessAccountId: data.get('businessAccountId') ? Number(data.get('businessAccountId')) : undefined,
       reference: data.get('reference'), notes: data.get('notes'), confirmAdvance: advance > 0 && approved >= advance,
       approvedAdvanceAmount: advance > 0 && approved >= advance ? rupees(approved) : null,
     }
@@ -109,6 +112,7 @@ function PaymentForm({ workers, initialWorker = '', today, original, onSaved }: 
           <Field label="Payment date"><input type="date" required max={today} value={date} onChange={event => { setDay(event.target.value); setApproved(0) }}/></Field>
           <Field label="Amount"><input required inputMode="decimal" value={amount} onChange={event => { setAmount(event.target.value); setApproved(0); setInvalid('') }}/></Field>
           <Field label="Method"><select name="method" defaultValue={String(original?.method ?? methods[0])}>{methods.map(value => <option key={value} value={value}>{t(value)}</option>)}</select></Field>
+          <AccountField rows={(accounts.data??[]).filter(row=>row.kind==='CASH'||row.kind==='BANK')} initial={String(original?.business_account_id??'')}/>
           <Field label="Reference"><input name="reference" maxLength={120} defaultValue={String(original?.reference ?? '')}/></Field>
           <Field label="Notes"><input name="notes" maxLength={500} defaultValue={String(original?.notes ?? '')}/></Field>
         </div>
@@ -124,11 +128,16 @@ function PaymentForm({ workers, initialWorker = '', today, original, onSaved }: 
           {advance > 0 && <label className="check warning"><input type="checkbox" checked={approved >= advance}
             onChange={event => setApproved(event.target.checked ? advance : 0)}/>{t('Confirm advance')} · {money(advance / 100)}</label>}
         </div>}</Waiting>}
-        <ErrorNotice error={invalid ? new Error(invalid) : save.error}/>
+        <ErrorNotice error={invalid ? new Error(invalid) : save.error??accounts.error}/>
         {save.error && <button type="button" className="text-link" onClick={() => { setApproved(0); void balance.refetch() }}>{t('Refresh balance')}</button>}
         {!online && <p role="status">{t('Connect to record a payment.')}</p>}
         <div className="actions"><button type="submit" className="button primary" disabled={!online || !balance.data || save.isPending || advance > approved}>{t(save.isPending ? 'Saving…' : original ? 'Save correction' : 'Record payment')}</button></div>
       </form>
+}
+
+function AccountField({ rows, initial }: {rows:Row[];initial:string}) {
+  const [account,setAccount]=useState(initial)
+  return <Picker label="Pay from account" name="businessAccountId" rows={rows} empty="Unassigned funding" value={account} change={setAccount}/>
 }
 
 function Reverse({ row, close }: { row: Row; close: () => void }) {

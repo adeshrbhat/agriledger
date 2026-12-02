@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
-import { BookOpen, CalendarDays, ChartNoAxesCombined, ClipboardList, Eye, EyeOff, LayoutDashboard, LogOut,
-  Menu, Moon, Settings, Sprout, Sun, Users, Wallet, X, Wheat } from 'lucide-react'
+import { Bell, BookOpen, CalendarDays, ChartNoAxesCombined, ClipboardList, Eye, EyeOff, FileDown, LayoutDashboard, LogOut,
+  Menu, Moon, Package, Settings, Sprout, Sun, Users, Wallet, X, Wheat } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -25,17 +25,29 @@ const Ledger = lazy(() => import('../pages/Ledger'))
 const Reports = lazy(() => import('../pages/Reports'))
 const SettingsPage = lazy(() => import('../pages/Settings'))
 const Audit = lazy(() => import('../pages/Audit'))
+const Finance = lazy(() => import('../pages/Finance'))
+const Inventory = lazy(() => import('../pages/Inventory'))
+const Plantations = lazy(() => import('../pages/Plantations'))
+const Statements = lazy(() => import('../pages/Statements'))
+const WorkPlanning = lazy(() => import('../pages/WorkPlanning'))
+const Reminders = lazy(() => import('../pages/Reminders'))
 
 const links = [
   { path: '/', title: 'Overview', icon: LayoutDashboard },
-  { path: '/employees', title: 'Employees', icon: Users },
-  { path: '/attendance', title: 'Attendance', icon: CalendarDays },
-  { path: '/tasks', title: 'Tasks & rates', icon: Wheat, owner: true },
-  { path: '/payments', title: 'Payments', icon: Wallet, owner: true },
-  { path: '/ledger', title: 'Financial ledger', icon: BookOpen, owner: true },
-  { path: '/reports', title: 'Reports', icon: ChartNoAxesCombined },
-  { path: '/audit', title: 'Audit log', icon: ClipboardList, owner: true },
-  { path: '/settings', title: 'Settings', icon: Settings },
+  { path: '/reminders', title: 'Notifications', icon: Bell, owner: true, group: 'Overview' },
+  { path: '/finance', title: 'Farm finances', icon: Wallet, owner: true, group: 'Finance management' },
+  { path: '/employees', title: 'Employees', icon: Users, group: 'Labour management' },
+  { path: '/attendance', title: 'Attendance', icon: CalendarDays, group: 'Labour management' },
+  { path: '/work-planning', title: 'Work planning', icon: ClipboardList, group: 'Labour management' },
+  { path: '/tasks', title: 'Tasks & rates', icon: Wheat, owner: true, group: 'Labour management' },
+  { path: '/payments', title: 'Payments', icon: Wallet, owner: true, group: 'Labour management' },
+  { path: '/ledger', title: 'Financial ledger', icon: BookOpen, owner: true, group: 'Labour management' },
+  { path: '/inventory', title: 'Stock and warehouses', icon: Package, owner: true, group: 'Inventory management' },
+  { path: '/plantations', title: 'Plantation operations', icon: Sprout, owner: true, group: 'Plantation management' },
+  { path: '/statements', title: 'Statements & Downloads', icon: FileDown, owner: true, group: 'Reports and administration' },
+  { path: '/reports', title: 'Reports', icon: ChartNoAxesCombined, group: 'Reports and administration' },
+  { path: '/audit', title: 'Audit log', icon: ClipboardList, owner: true, group: 'Reports and administration' },
+  { path: '/settings', title: 'Settings', icon: Settings, group: 'Reports and administration' },
 ]
 
 function Brand() {
@@ -89,6 +101,9 @@ function Shell({ login, leave, notify, toast }: { login: Login; leave: () => Pro
   const location = useLocation()
   const owner = login.role === 'OWNER'
   const active = links.find(link => link.path === '/' ? location.pathname === '/' : location.pathname.startsWith(link.path))
+  const groups = [...new Set(links.filter(link => link.group && (owner || !link.owner)).map(link => link.group!))]
+  const navigationLink = ({path,title,icon:Icon}:typeof links[number]) => <NavLink key={path} to={path} end={path === '/'}
+    title={t(title)} onClick={() => setMobileOpen(false)}><Icon size={19}/><span>{t(title)}</span></NavLink>
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     localStorage.setItem('agriledger-theme', dark ? 'dark' : 'light')
@@ -103,9 +118,13 @@ function Shell({ login, leave, notify, toast }: { login: Login; leave: () => Pro
       <aside className="sidebar">
         <div className="sidebar-top"><Brand/><button className="icon-button mobile-close" aria-label={t('Cancel')} onClick={() => setMobileOpen(false)}><X size={20}/></button></div>
         <div className="farm-label"><span className="farm-symbol"><Wheat size={18}/></span><span><strong>{farm.data?.name ?? 'AgriLedger'}</strong><small>{t('Farm workspace')}</small></span></div>
-        <nav aria-label={t('Main navigation')}>{links.filter(link => owner || !link.owner).map(({ path, title, icon: Icon }) =>
-          <NavLink key={path} to={path} end={path === '/'} title={t(title)} onClick={() => setMobileOpen(false)}>
-            <Icon size={19}/><span>{t(title)}</span></NavLink>)}</nav>
+        <nav aria-label={t('Main navigation')}>
+          {navigationLink(links[0])}
+          {groups.map(group => <details key={group} open>
+            <summary>{t(group)}</summary>
+            {links.filter(link => link.group===group && (owner || !link.owner)).map(navigationLink)}
+          </details>)}
+        </nav>
         <div className="sidebar-bottom"><div className="avatar">{login.username[0].toUpperCase()}</div>
           <div className="account"><strong>{login.username}</strong><small>{t(owner ? 'Owner' : 'Supervisor')}</small></div>
           <button type="button" className="icon-button" title={t('Sign out')} aria-label={t('Sign out')} onClick={() => void leave()}><LogOut size={19}/></button>
@@ -121,8 +140,12 @@ function Shell({ login, leave, notify, toast }: { login: Login; leave: () => Pro
           <Routes>
             <Route path="/" element={<Dashboard/>}/><Route path="/employees" element={<Employees/>}/>
             <Route path="/employees/:id" element={<Profile/>}/><Route path="/attendance" element={<Attendance/>}/>
+            <Route path="/work-planning" element={<WorkPlanning/>}/>
             {owner && <><Route path="/tasks" element={<Tasks/>}/><Route path="/payments" element={<Payments/>}/>
-              <Route path="/ledger" element={<Ledger/>}/><Route path="/audit" element={<Audit/>}/></>}
+              <Route path="/ledger" element={<Ledger/>}/><Route path="/audit" element={<Audit/>}/>
+              <Route path="/finance" element={<Finance/>}/><Route path="/inventory" element={<Inventory/>}/>
+              <Route path="/plantations" element={<Plantations/>}/><Route path="/statements" element={<Statements/>}/>
+              <Route path="/reminders" element={<Reminders/>}/></>}
             <Route path="/reports" element={<Reports/>}/><Route path="/settings" element={<SettingsPage dark={dark} theme={setDark}/>}/>
             <Route path="*" element={<Navigate to="/" replace/>}/>
           </Routes>

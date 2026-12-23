@@ -10,6 +10,18 @@ Owners can also manage plantation finances, stock, purchases, harvests, processi
 
 ## Start on Windows
 
+### Windows setup and launcher
+
+1. Install [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/) with Linux containers.
+2. Double-click `AgriLedger-Setup.exe`. It creates an **AgriLedger** desktop shortcut. On a fresh installation, setup offers to copy the initial `owner` password. You can also find it under `OWNER_PASSWORD` in `%LOCALAPPDATA%\AgriLedger\app\.env`.
+3. Double-click **AgriLedger** on the desktop. The launcher starts Docker Desktop if needed and opens the site after its services are healthy. The first launch may need internet access to download Docker images and build dependencies.
+
+Setup run from inside an existing AgriLedger checkout with a `.env` uses that checkout and its database. Setup run on a new PC installs its bundled project and starts with an empty database. The local `.env` and database records are kept on the original PC.
+
+To build both executables from a checkout, run `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1`. The files are written to `.local\windows`. Only the setup executable is needed for a new PC.
+
+### From a source checkout
+
 1. Start Docker Desktop and wait for its engine.
 2. From this directory, run:
 
@@ -22,6 +34,12 @@ Owners can also manage plantation finances, stock, purchases, harvests, processi
 4. To load the 15 fictional demo workers after the backend is healthy, use the command in the [development guide](docs/DEVELOPMENT.md#synthetic-demo-data). Use a separate local database for actual workers.
 
 The default API base is `http://127.0.0.1:8080/api/v1`. Development [Swagger UI](http://127.0.0.1:8080/swagger-ui.html) and the [OpenAPI JSON](http://127.0.0.1:8080/v3/api-docs) document routes and request bodies. The [Postman collection](docs/AgriLedger.postman_collection.json) exercises the wage and payment scenario.
+
+### Record expenses from a sentence
+
+Install and open [Ollama for Windows](https://docs.ollama.com/windows), then run `ollama pull qwen2.5:3b` once. AgriLedger uses the local Ollama API. The first model download needs internet access.
+
+Open **Finance → Type an expense** and enter a note such as “Fertilizer sprayed today. Fertilizer ₹1,000 and labour ₹1,000.” Select **Preview expenses**, review the date, amounts, categories and payment account, then select **Post expenses**. This posts the approved amounts to Finance. Use it for paid costs you have yet to record through Finance, Inventory, or Payroll.
 
 ## What you can do
 

@@ -278,6 +278,32 @@ class LedgerIntegrationTest {
     }
 
     @Test
+    void confirmedExpenseBatchIsAtomicAndSafeToRetry() throws Exception {
+        String owner=login("owner",OWNER_PASSWORD);
+        var accounts=call("GET","/business/accounts",owner,null,null).json(200);
+        long cash=code(accounts,"CASH");
+        var fertilizer=Map.of("requestKey",unique(),"date",DAY,"kind","EXPENSE","amount","1000.25",
+                "accountId",cash,"otherAccountId",code(accounts,"OPERATIONS"),"description","Fertilizer spraying");
+        var labour=Map.of("requestKey",unique(),"date",DAY,"kind","EXPENSE","amount","1000",
+                "accountId",cash,"otherAccountId",code(accounts,"LABOUR"),"description","Spraying labour");
+        var invalid=new HashMap<>(labour);
+        invalid.put("otherAccountId",cash);
+        String path="/business/expenses/batch";
+        call("POST",path,owner,Map.of("entries",List.of(fertilizer,invalid)),null).json(400);
+        assertThat(db.queryForObject("SELECT count(*) FROM business_journals WHERE request_key=?",Long.class,
+                UUID.fromString((String)fertilizer.get("requestKey")))).isZero();
+
+        var batch=Map.of("entries",List.of(fertilizer,labour));
+        var saved=call("POST",path,owner,batch,null).json(200);
+        assertThat(saved.size()).isEqualTo(2);
+        assertThat(saved.get(0).get("id")).isNotEqualTo(saved.get(1).get("id"));
+        assertThat(call("POST",path,owner,batch,null).json(200)).isEqualTo(saved);
+        assertThat(db.queryForObject("SELECT sum(amount) FROM business_lines WHERE account_id=? AND journal_id IN (?,?)",
+                java.math.BigDecimal.class,cash,saved.get(0).get("id").asLong(),saved.get(1).get("id").asLong()))
+                .isEqualByComparingTo("-2000.25");
+    }
+
+    @Test
     void stockMovesConserveValueAndRejectConcurrentOverissue() throws Exception {
         String owner=login("owner",OWNER_PASSWORD);
         var warehouse=business(owner,"/inventory/warehouses",Map.of("name","Source "+unique())).get("id").asLong();

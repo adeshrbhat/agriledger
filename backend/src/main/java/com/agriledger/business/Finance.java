@@ -117,6 +117,14 @@ public class Finance {
     }
 
     @Transactional
+    public List<Map<String,Object>> expenses(Actor actor,List<Request> requests) {
+        var keys=new HashSet<UUID>();
+        if (requests.stream().anyMatch(request -> request.kind()!=Kind.EXPENSE || !keys.add(request.requestKey())))
+            throw DomainError.invalid("Each expense needs a different transaction key.");
+        return requests.stream().map(request -> transact(actor,request)).toList();
+    }
+
+    @Transactional
     public Map<String,Object> transact(Actor actor,Request request) {
         lock(actor);
         String hash=fingerprint(request);

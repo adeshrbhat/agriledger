@@ -37,6 +37,8 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       ANALYTICS_KEY: ${ANALYTICS_KEY:?Set ANALYTICS_KEY}
       ANALYTICS_URL: http://analytics-service:5000
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://127.0.0.1:${FRONTEND_PORT:-5173},http://localhost:${FRONTEND_PORT:-5173}}
       BACKEND_BIND: 0.0.0.0
       BACKEND_PORT: 8080

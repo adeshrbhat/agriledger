@@ -7,6 +7,7 @@ import { Dialog, ErrorNotice, Field, Heading, Pager, Panel, Submit, Table, Waiti
 import { useData, useFarm, useSave } from '../hooks/data'
 import { api, download, query, type Row } from '../services/api'
 import { dateText, money } from '../utils/format'
+import ExpenseNote from './ExpenseNote'
 
 const base='/business'
 const kinds=['INCOME','EXPENSE','CREDIT_INCOME','CREDIT_EXPENSE','COLLECT','SETTLE','TRANSFER','OPENING','CAPITAL','WITHDRAWAL','LOAN_RECEIPT','LOAN_REPAYMENT','ASSET_PURCHASE']
@@ -27,7 +28,7 @@ export default function Finance() {
       <button type="button" className="button primary" onClick={() => setTab('Entry')}>{t('Add transaction')}</button>
       <Link to="/statements" className="button secondary">{t('Statements & Downloads')}</Link>
     </>}/>
-    <div className="tabs">{['Financial overview','Entry','Transactions','Accounts','Invoices','Budgets'].map(label=>
+    <div className="tabs">{['Financial overview','Entry','Type an expense','Transactions','Accounts','Invoices','Budgets'].map(label=>
       <button type="button" key={label} className={tab===label?'selected':''} onClick={()=>setTab(label)}>{t(label)}</button>)}</div>
     {tab==='Financial overview' && <>
       <Panel title="Reporting period">
@@ -52,6 +53,7 @@ export default function Finance() {
       </>}</Waiting>
     </>}
     {tab==='Entry' && <TransactionEntry today={today} initial={params.get('entry') ?? undefined}/>}
+    {tab==='Type an expense' && <ExpenseNote today={today}/>}
     {tab==='Transactions' && <JournalList today={today}/>}
     {tab==='Accounts' && <><Panel title="Add an account">
       <CatalogForm endpoint={base+'/accounts'}><TextField label="Account name" name="name" required/>
